@@ -1,0 +1,29 @@
+C/C++ Structured Logl
+j
+h/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/additional_project_files.txtC
+A
+?com.android.build.gradle.internal.cxx.io.EncodedFileFingerPrint	�Ҹ��3� �Ѹ��3i
+g
+e/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/android_gradle_build.json	�Ҹ��3�% �Ѹ��3n
+l
+j/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/android_gradle_build_mini.json	�Ҹ��3�! �Ҹ��3[
+Y
+W/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/build.ninja	�Ҹ��3��
+ �Ѹ��3_
+]
+[/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/build.ninja.txt	�Ҹ��3d
+b
+`/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/build_file_index.txt	�Ҹ��3� �Ҹ��3e
+c
+a/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/compile_commands.json	�Ҹ��3� �Ѹ��3i
+g
+e/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/compile_commands.json.bin	�Ҹ��3	�� �Ѹ��3o
+m
+k/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/metadata_generation_command.txt	�Ҹ��3
+� �Ҹ��3b
+`
+^/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/prefab_config.json	�Ҹ��3� �Ҹ��3g
+e
+c/home/raid/yash/InduBindu_App/app/android/app/.cxx/Debug/4k1t4e3d/arm64-v8a/symbol_folder_index.txt	�Ҹ��3b �Ҹ��3y
+w
+u/home/raid/yash/InduBindu_App/app/node_modules/react-native/ReactAndroid/cmake-utils/default-app-setup/CMakeLists.txt	�Ҹ��3� ��ի�3

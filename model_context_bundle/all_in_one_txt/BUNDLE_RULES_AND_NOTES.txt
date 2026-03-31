@@ -1,0 +1,22 @@
+Bundle generated for 1M-context ingestion.
+
+Renaming rule:
+- Original file extension is moved into the filename and final extension is .txt.
+- Example: xyz.json -> xyz-json.txt
+- For nested paths, parent directories are flattened into prefix segments using __
+- Example: app/src/api/client.ts -> app__src__api__client-ts.txt
+
+Exclusions for flattened bundle:
+- Cache/build/dependency folders (node_modules, __pycache__, .venv, build, dist, etc.)
+- Entire folders: backups, exports, Indubindu_files
+- Images, PDFs, MP4 files, and known binary artifacts
+
+Included by request:
+- supabase folders/files (unless filtered as binary)
+- scripts folders/files
+- new_plan_client.txt (renamed under the rule above)
+
+Total files in FULL_STRUCTURE_FILTERED.txt: 1210
+Total source candidates for flattened bundle: 453
+Total flattened text files written: 428
+Total binary files skipped during flattening: 25

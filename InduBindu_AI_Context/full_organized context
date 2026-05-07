@@ -1,0 +1,69 @@
+Full Organized Context (InduBindu)
+
+1) Source of truth (current workspace)
+- Root workspace: /home/yash/InduBindu_webadmin_actual
+- Active code:
+  - app/ (React Native mobile app)
+  - web-admin/ (Next.js admin console)
+  - mock-server/ (legacy, optional)
+- Archive/reference only:
+  - backups/ (timestamped snapshots)
+  - exports/ (exports and older bundles)
+  - Indubindu-one-folder/ (older copies)
+  - InduBindu_AI_Context/ (logs and context)
+- Important: Older logs reference /home/raid/yash/InduBindu_App. That is not the current workspace.
+
+2) Where to build and send APK (current workspace)
+- Build release APK:
+  - cd app/android
+  - ./gradlew assembleRelease
+- APK output:
+  - app/android/app/build/outputs/apk/release/app-release.apk
+- Send APK via Telegram:
+  - ./sendapk.sh release
+  - Uses scripts/sendapk.sh and reads BOT_TOKEN + CHAT_ID from ../antigravity-server-control/.env
+- Build debug APK:
+  - cd app/android
+  - ./gradlew assembleDebug
+  - ./sendapk.sh debug
+
+3) Mobile app notes (from README.md)
+- App may open then close on some devices (still needs follow-up).
+- App icon/launcher branding still not final; icon changes require rebuild/reinstall.
+- App uses Supabase for mock data when EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY are set; falls back to AsyncStorage if unavailable.
+- Shopify preview uses Supabase edge function at app/supabase/functions/shopify-preview.
+
+4) Web admin notes
+- web-admin/ is the admin/manager console.
+- Team/worker management, order confirmation, inventory review, shipping, etc.
+- App state and users list are stored in Supabase table public.indubindu_app_state (row id: shopify-cache).
+
+5) Context/log files and what they contain
+- InduBindu_AI_Context/CHAT_CONTEXT.md
+  - March 28 app status, build status, Shopify preview and env notes.
+- InduBindu_AI_Context/copilot_chat_history.txt
+  - April 15 history: Teams tab restore, Supabase state updates, user add/edit flows, and admin console issues.
+- InduBindu_AI_Context/codex_resume_019df837.txt
+  - May 7 Codex log: Android build logs + web admin UI work; very large.
+- InduBindu_AI_Context/new_plan_client.txt
+  - Full product requirements doc.
+- InduBindu_AI_Context/ubuntu_last_indubindu_chat.md
+  - Older transcript about Shopify sync, refresh issues, and Teams section.
+
+6) Most recent bug/work being fixed (from codex_resume_019df837.txt)
+- Web admin: saving inventory decisions or notes makes other buttons grey out.
+  - Cause suspected: shared actionLoading flag across multiple rows.
+  - Fix direction: per-item loading state to allow parallel saves.
+- Web admin: show current status of items at the bottom of the individual order page.
+  - Status list requested so each order shows which items are in which stage.
+- Work status from the log:
+  - Per-item parallel save behavior was started.
+  - Remaining actions still used the shared loading flag.
+  - Item-status list at bottom of order page was not completed.
+
+7) Last prompt that failed to send due to rate limit (from codex_resume_019df837.txt)
+- "you forgot this: show current status of items in the bottom of individual order page so its easy to know for a particular order which items are in which stage"
+
+8) Other recent issues mentioned (from codex_resume_019df837.txt)
+- Android app crash on launch; app icon shows on open instead of video/gif.
+- Possible SHA fingerprint issue noted with a screenshot reference.

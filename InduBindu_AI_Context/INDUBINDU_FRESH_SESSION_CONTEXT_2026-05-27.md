@@ -822,9 +822,31 @@ The live system should be:
   - **Dynamic Cutting Wages**: Added support for category-specific cutting rates (`cut_kurta_set`: ₹60, `cut_kurta`: ₹40, `cut_pants`: ₹40, `cut_top`: ₹40, `cut_sample`: ₹80, `cut_dress`: ₹50, `cut_saree`: ₹50).
   - **Shopify Task-Based Jacket Wages**: Cutters working on Jackets receive dynamic wages computed automatically based on the Shopify product title. Jackets trigger a base sum of Fabric Selection (₹15), Palla Cutting (₹10), Palla Press (₹8), and Button Marking (₹3). If the Shopify title contains "quilt" or "quilted" (e.g. Quilted Reversible Jacket), it automatically adds Foam Cutting (₹7.5) and Foam Selection (₹15) to the total rate, seamlessly mapping Shopify product metadata to dynamic piece-rates.
 
-## 32. Tabbed Premium Wages Config UI in Web Admin (Added 2026-05-28)
-* **Earlier Behavior**: Wages rates config UI in the web admin dashboard was boxy, basic, and only supported editing tailor stitching rates, lacking cohesion with the premium dashboard theme.
-* **New Behavior**:
-  - **Tabbed Configuration Panel**: Replaced the basic card with a sleek tabbed interface that divides settings into "Stitching Rates (Tailors)" and "Cutting Rates (Cutters)" using high-quality transitions.
-  - **Stylized Prefix Inputs**: Redesigned all inputs with custom grey borders, active emerald focus states, pre-fixed currency icons (₹), and descriptive labels under each key to guide the manager.
+## 32. Wages UI Redesign, Dynamic Month Lock & Mobile Rate Engine Fix (Updated 2026-05-28)
 
+### Wages Admin UI Redesign
+* **Earlier Behavior**: Web admin wages page had a random green "Stitching Rates (₹)" button floating in the search bar action-row with no visual hierarchy. Config card used grey Shopify-style colors (white/grey #f9fafb/#374151) that clashed with the site's red/pink palette.
+* **New Behavior**:
+  - Clean 2-row layout: **"Wages" title + subtitle** on the left, **"⚙ Configure Rates" toggle button** (ghost-btn style, matches existing buttons) on the right.
+  - Search bar stretches to fill space, date dropdown is fixed-width — no cramped inline layout.
+  - Config card uses `var(--line)`, `var(--card)`, `var(--fg-deep)`, `var(--fg-soft)` — fully on-brand.
+  - Uses existing `.tab-btn.active`, `.note-card`, `.note-card-title`, `.solid-btn`, `.ghost-btn` CSS classes.
+  - Button label toggles between "Configure Rates" and "Hide Rate Config" — no separate close button needed.
+  - Date options corrected: "This month" and "This year" (were wrongly "Last month" / "Last year").
+
+### Dynamic Month Lock (IST/Kolkata)
+* **Earlier Behavior**: `isCompletedInCurrentMonth()` in both `web-admin/src/lib/server/state.ts` and `app/src/mock/mockBackend.ts` had hardcoded `'2026-05'` as the current month check, which would break automatically every month.
+* **New Behavior**:
+  - Added `getCurrentKolkataMonth()` helper (uses `Date + UTC+5:30 offset → YYYY-MM`) in both files.
+  - All month comparisons now use `currentMonth` from this helper — works forever without manual updates.
+
+### Mobile Cutter Rate Engine Fix
+* **Earlier Behavior**: `getMobileItemEarning()` in `WorkerDashboard.tsx` returned a **flat static ₹140 for ALL cutters** regardless of product type. For tailors it also had its own simpler classification that didn't check SKU prefixes, meaning a `KS`-SKU item tagged as `KURTAS` on Shopify got ₹100 instead of ₹200.
+* **New Behavior**:
+  - Deleted the entire local `getMobileItemEarning()` function.
+  - Replaced with `getWorkerItemEarningRate(user.role, item)` from `mockBackend.ts` — the single authoritative rate engine used by both web admin and app.
+  - `refreshActiveDatabase()` now calls `void syncMockWagesRates()` at the start so every pull-to-refresh also re-fetches current rates from Supabase.
+
+### Build Notes
+* `@expo/env/build/parse.js` was patched to polyfill `util.parseEnv` (Node ≥22 API) for Node 20.x compatibility. Patch is in `node_modules` — re-apply if `node_modules` is wiped.
+* Release build command: `NODE_ENV=production ./gradlew assembleRelease` (run from `android/` directory).

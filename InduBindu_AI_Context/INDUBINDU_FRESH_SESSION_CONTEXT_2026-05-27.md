@@ -777,4 +777,17 @@ The live system should be:
   - Added a `useEffect` in `ItemDetailScreen` that fires when the item's `currentStage` or `assignedWorkerId` changes and automatically POSTs `nextStage: 'inRework'` if the item is in `readyForRework`/`rework`, is assigned to the current user, and a valid scan exists. Uses a `autoStartReworkRef` ref to prevent double-firing.
   - "Rework Done → Send to QC" button remains as the only manual action for `inRework` stage.
 
+## 26. Timeline Out-Of-Order Fix for KS76B2554D (Added 2026-05-27)
+* **Earlier Behavior**: The timeline for item KS76B2554D (ID: MI-SH-7170091876543-16120648106175-1) was displaying out of order on the UI because the `readyForStitching` and `inStitching` stages started while `inCutting` was still ongoing. `inCutting` completed much later (11:27 pm), making the previous stages look chronologically misaligned.
+* **New Behavior**: 
+  - Ran `fix_ks76b2554d.mjs` to shift the timestamps for `readyForStitching` and `inStitching` to be logically ordered *after* the `inCutting` completion time.
+  - The new stage order correctly flows as: `readyForCutting` → `inCutting` (completed 11:27 pm) → `readyForStitching` (11:29 pm) → `inStitching` (11:34 pm).
+
+## 27. Timeline Deduplication for Order 900148926 (Added 2026-05-27)
+* **Earlier Behavior**: The timeline for item KS72J3038D (Order: 900148926, ID: MI-SH-7174198624447-16128636944575-1) showed three identical "In Cutting" entries and two "Ready For Qc" entries. This happened before the strict transition DAG and backend guards were put in place, allowing multiple redundant stage updates.
+* **New Behavior**: 
+  - Ran `fix_900148926_timeline.mjs` to clean up the raw `stageTimeline` JSON array. 
+  - The script merged the multiple "readyForQc" entries (combining the `startedAt` from the first and `completedAt`/worker details from the second) and discarded the redundant uncompleted "inCutting" logs.
+  - The timeline is now clean: `readyForCutting` → `inCutting` → `readyForStitching` → `inStitching` → `readyForQc` → `readyForRework`.
+
 

@@ -801,4 +801,17 @@ The live system should be:
     - They *can* hold multiple `readyForRework` items in their hidden queue while they finish their active item.
   - **UI Display Fix**: Removed the hardcoded UI override in `ItemDetailScreen.tsx` that forced the display stage to `readyForRework` when `qcDecision.approved === false`. The app now strictly trusts the backend's `currentStage` as the source of truth, ensuring buttons and badges accurately reflect `inRework` and do not incorrectly lock the user.
 
+## 29. Dynamic Stitching Wages & Rate Customization (Added 2026-05-28)
+* **Earlier Behavior**: Stitching wages in the app were hardcoded or used static/arbitrary placeholder rates which did not scale or match actual business operations.
+* **New Behavior**:
+  - **Dynamic Wages Database**: Added the `indubindu_wages_rates` Supabase table storing rates for `kurta_set`, `kurta`, `pants`, `top`, `dress`, `saree_dress`, `jackets_full`, `jackets_half`. These rates are seeded, fast, and fully customizable via a new API and UI in the web dashboard without consuming excessive Vercel or Supabase resources.
+  - **Shopify Product Type Matching & Fallback**: App and web compute wages dynamically. If the worker is a tailor, it evaluates the item's `productType` metadata (e.g. `KURTASET`, `KURTAS`, `PANTS`, `JACKETS`) from Shopify first. If no matching `productType` exists, it uses robust regex matching against the bilingual item title (e.g., matching "kurta set" -> `kurta_set`, "nehru" -> `jackets_half`).
+  - **Historical Backfill**: Historical database items have been backfilled with correct `product_type` column values from Shopify metadata/bi-lingual regex title patterns to ensure historical earnings calculations are 100% accurate.
+
+## 30. Simplified Bilingual Earnings View & Paginated Completed Orders (Added 2026-05-28)
+* **Earlier Behavior**: The worker dashboard earnings display was tech-heavy, confusing, and lacked clear daily, weekly, and monthly separation, leading to worker confusion. Also, loading all historical completed orders on a single screen caused memory bloating and app crashes.
+* **New Behavior**:
+  - **Simplified Bilingual UI**: Redesigned the Worker Dashboard Earnings section to prominently display Daily, Weekly, and Monthly earnings at a glance, fully translated into clear Hindi fallbacks.
+  - **Interactive Period Switchers**: Added three modern period buttons ("TODAY / आज", "THIS WEEK / इस सप्ताह", "THIS MONTH / इस महीना") featuring active badges that show the exact count of items completed within that period.
+  - **Incremental Pagination & Search**: Completed orders queue now includes a real-time Search option and robust pagination (Previous/Next) so that it only loads and displays a subset of orders at any time, avoiding app crashes while providing full search capability.
 

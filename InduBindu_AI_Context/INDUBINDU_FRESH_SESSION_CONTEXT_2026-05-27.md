@@ -718,3 +718,15 @@ The live system should be:
 - `indubindu_app_state` may exist for compatibility/cache, but it should not be the app's main write surface for worker actions.
 - `mockBackend.ts` is badly named and confusing, but currently contains real app engine logic. Treat it carefully until replaced.
 
+## 23. Custom Web Admin Dashboard Features (Added 2026-05-27)
+
+### Export XLSX and Selection Changes
+* **Earlier Behavior**: 
+  - Checkboxes for selecting orders in the Shipment tab were only enabled for orders that were completely `readyForShipping` (disabled for all other categories/stages).
+  - The "Bulk Mark Shipped" button was enabled whenever any order was selected in that tab, but could fail/skip if non-eligible ones got bypassed.
+  - No way existed to quickly download selected orders for general management or offline auditing.
+* **New Behavior**:
+  - Checkboxes are now enabled for **any** order in the Shipment tab across all three sub-tabs ("Partially Ready", "Ready for Shipment", "All"), allowing the manager to freely select any combination of orders.
+  - **Export XLSX Button**: Added a new button next to "Bulk Mark Shipped" that is visible in all three tabs. When clicked, it extracts the `orderNumber` from all selected orders and downloads them into a single-column `.xlsx` file using the `xlsx` library, enabling the manager to easily customize and edit the sheets afterwards. This button never disables based on order categories; it is only disabled when 0 orders are selected.
+  - **Bulk Mark Shipped Security Rule**: The "Bulk Mark Shipped" button now dynamically greys out (disables) if **any** selected order belongs to a category other than `readyForShipping`, ensuring operational safety while allowing global selections.
+

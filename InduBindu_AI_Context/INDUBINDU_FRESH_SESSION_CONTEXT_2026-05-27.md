@@ -730,3 +730,51 @@ The live system should be:
   - **Export XLSX Button**: Added a new button next to "Bulk Mark Shipped" that is visible in all three tabs. When clicked, it extracts the `orderNumber` from all selected orders and downloads them into a single-column `.xlsx` file using the `xlsx` library, enabling the manager to easily customize and edit the sheets afterwards. This button never disables based on order categories; it is only disabled when 0 orders are selected.
   - **Bulk Mark Shipped Security Rule**: The "Bulk Mark Shipped" button now dynamically greys out (disables) if **any** selected order belongs to a category other than `readyForShipping`, ensuring operational safety while allowing global selections.
 
+## 24. Resolved Web & Mobile Persistence & Refresh Architecture (Added 2026-05-27)
+
+### Mobile App Database Persistence (Anon Update)
+* **Earlier Behavior**: Android app writes using the `anon` key were blocked by Row-Level Security (RLS) policies on `indubindu_order_items` and `indubindu_orders` tables because they required authenticated clients (`auth.uid() IS NOT NULL`). Kurta Set scanned piece barcodes (e.g. `-KK`, `::KP`) did not strip piece suffixes before resolving parent database rows, resulting in `No indubindu_order_items row was updated...` errors.
+* **New Behavior**:
+  - Dropped overly restrictive policies and recreated `orders_update`, `order_items_update`, `app_state_insert`, `app_state_update`, and `timeline_comments_insert` policies to explicitly grant both `anon` and `authenticated` roles `USING (true) WITH CHECK (true)`, allowing the mobile app's targeted worker updates to save successfully.
+  - Added safe, in-line barcode normalization in `normalizeLookupToken` inside `mockBackend.ts` to strip piece suffixes before matching lookup tokens, ensuring Kurta Set piece scans always resolve successfully to the parent database item row.
+
+### Reliable Web Dashboard Refresh (Vercel HTTP Fallback)
+* **Earlier Behavior**: App broadcasted `dashboard-refresh` using an unsubscribed channel (`client.channel('dashboard-refresh').send(...)`), which fails silently in Supabase Realtime, causing the web admin dashboard to not reload.
+* **New Behavior**:
+  - Created a lightweight Vercel-side HTTP POST refresh endpoint `/api/dashboard/refresh` in Next.js web admin.
+  - Updated `broadcastRefreshSignal` server-side to subscribe to the `dashboard-refresh` channel, wait for `SUBSCRIBED` state, and only then dispatch the payload.
+  - Configured the mobile app's `mockBackend.ts` to trigger background HTTP POST fetch requests to the Vercel refresh API endpoint as a non-blocking fallback upon any stage mutation. This guarantees that active web dashboards reload instantly even if the mobile device's WebSocket is sleeping or disconnected.
+
+### Worker Busy & Rework Assignment Strict Type Comparison
+* **Earlier Behavior**: Request parameters or DB rows returned worker IDs as mixed types (`string` vs `number`). Strict comparisons like `item.assignedWorkerId === worker.id` evaluated to `false` (e.g., `"10" === 10`), bypassing rework priority checks and allowing workers (like Dhruv Patil) to scan and accept new stitching work despite having pending assigned rework.
+* **New Behavior**:
+  - Wrapped all `assignedWorkerId` and `worker.id` checks in `Number(...)` inside `isWorkerBusyWithItem`, `calcWorkerPerformance`, `applyTransition`, and `applyAssignment` inside `mockBackend.ts` to enforce numeric equivalence.
+  - Correctly blocks scanning/accepting normal items when a priority rework item remains pending on the worker.
+
+## 25. Stage Repetition Fix, Rework Tailor Lock & Auto-Start (Added 2026-05-27)
+
+### Repeated Stages Bug (Orders 900148917 / 900148916 / KS76B2554D)
+* **Earlier Behavior**: `applyTransition` in `mockBackend.ts` had no guard against illegal stage transitions. Any worker (or a race condition) could send the same `nextStage` that is equal to the `currentStage`, or backtrack to an earlier stage (e.g., `readyForQc → readyForCutting`, or `inCutting → inCutting`). This caused the Product Status History to show repeated entries like *Ready For Cutting × 3* and *In Cutting × 2*.
+* **Root Cause**: Zero transition DAG validation. The timeline push logic only deduplicated based on whether an uncompleted entry for the stage existed, but a new `readyForCutting` after a completed one was happily added again.
+* **New Behavior**:
+  - Added `ALLOWED_TRANSITIONS: Record<string, Set<string>>` constant at the top of `mockBackend.ts` that defines the complete one-way workflow DAG.
+  - Non-privileged workers now get a `409 Conflict` (`Invalid transition: 'X' → 'Y' is not a valid workflow step.`) for any transition that is not in the allowed set.
+  - The **only legitimate stage repeat** is the QC-driven re-entry loop: after rework, a garment goes back to `readyForQc`. This is explicitly represented in the DAG (`inRework → readyForQc`).
+  - Managers/admins bypass this check (they need override ability for edge cases).
+
+### Rework Tailor Lock — Scanner Side Fix
+* **Earlier Behavior**: When a tailor (e.g. Dhruv) scanned their own `readyForRework` item while they still had an active `inStitching` item, the scanner's busy-check variable was shadowed by a reused variable name. The check only triggered the "finish stitching first" message for OTHER active items, not for the case where the scanned item itself is a rework item.
+* **New Behavior**:
+  - Fixed the shadowed `stage` variable in `ScannerScreen.tsx` — now uses `activeStage` for the OTHER active item's stage and `stage` for the SCANNED item's stage.
+  - When a tailor scans their rework item while still `inStitching`, they see: *"Finish stitching first — You still have an active item '...' in progress. Please complete it and send it to QC before starting rework."*
+  - When a tailor scans a NEW item while they have a pending rework, they see: *"Rework pending — You have pending rework on item #... Complete that rework before starting new work."*
+  - The backend (`applyTransition`) also enforces the forward-only DAG so even if the scanner check were bypassed, the transition would be rejected server-side.
+
+### Rework Auto-Start (No Button Required)
+* **Earlier Behavior**: When `readyForRework` items were opened in `ItemDetailScreen` directly (not via scan), the tailor had to manually tap a "Start Rework" button to transition to `inRework`. Via the scanner the transition was automatic (as `readyForRework → inRework` was already in the scanner auto-transition map), but via direct navigation it required an extra tap.
+* **New Behavior**:
+  - Removed "Start Rework" buttons from `WORKER_ACTIONS` for `readyForRework` and `rework` stages in `ItemDetailScreen.tsx`.
+  - Added a `useEffect` in `ItemDetailScreen` that fires when the item's `currentStage` or `assignedWorkerId` changes and automatically POSTs `nextStage: 'inRework'` if the item is in `readyForRework`/`rework`, is assigned to the current user, and a valid scan exists. Uses a `autoStartReworkRef` ref to prevent double-firing.
+  - "Rework Done → Send to QC" button remains as the only manual action for `inRework` stage.
+
+

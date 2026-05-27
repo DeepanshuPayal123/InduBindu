@@ -1,0 +1,720 @@
+# InduBindu Fresh Session Context - 2026-05-27
+
+This is the current handoff for the InduBindu web admin and Android worker app.
+It is written to avoid the repeated confusion around old folders, old Supabase projects, stale mock code, KS item behavior, and app-vs-web data paths.
+
+## 1. Current Highest Priority Problem
+
+The Android app is currently broken in the most important way: scanning QR codes and completing work in the app does not reliably update Supabase or the web dashboard.
+
+Observed latest symptoms:
+
+- QR scan / start work showed: `No indubindu_order_items row was updated for MI-SH-7172624548031-16125633724607-1`.
+- App can show local UI changes, but the normalized Supabase rows and web dashboard do not reflect the stage change.
+- Web and app can disagree on item state.
+- Scanner popups previously stopped scanning until the user backed out and reopened scanner. This was patched locally, but the persistence problem remains the main concern.
+
+Expected new behavior:
+
+- The Android app should directly update the active normalized Supabase tables.
+- The Android app should call the Vercel/web API only to trigger fast dashboard refresh / broadcast behavior, not as the primary source of truth for worker mutations.
+- Web dashboard should read the same normalized Supabase rows and reflect app updates quickly.
+- No app worker action should be stored only in a local in-memory/mock state or stale JSON blob.
+
+Important current gotcha:
+
+- The app file `app/src/api/client.ts` only uses the real remote API if `EXPO_PUBLIC_FORCE_REMOTE_API === "1"`.
+- The current app `.env` has `EXPO_PUBLIC_API_URL="https://indubindu.vercel.app"` but does not set `EXPO_PUBLIC_FORCE_REMOTE_API="1"`.
+- Because of that, the built app can still use `mockAxiosAdapter` / `mockBackend.ts` even though `EXPO_PUBLIC_API_URL` exists.
+- This is likely one of the reasons the app appears to do local changes but does not update Supabase/web correctly.
+
+## 2. Correct Repositories And Folders
+
+Use these folders:
+
+- Web admin: `/home/yash/InduBindu_webadmin_actual/web-admin`
+- Android app: `/home/yash/InduBindu_App/app`
+
+Avoid stale/old copies unless explicitly investigating history. There are many stale scripts and backup files in and around these repos. Do not assume a random `InduBindu` folder or server copy is current.
+
+The GitHub repo is:
+
+- `YashMahawa/InduBindu`
+- Main branch is `main`.
+
+## 3. Active Supabase Project
+
+Use this Supabase project only:
+
+- Project ref: `pxhotzevcvzqeapyxwig`
+- Project URL: `https://pxhotzevcvzqeapyxwig.supabase.co`
+- Project name from linked metadata: `Indubindu`
+
+Do not use the older project:
+
+- Old/stale project ref: `ovlujsaqjzzvygwzogyw`
+- This old project was previously paused and caused login/worker/order mismatch problems.
+- Treat it as stale unless the user explicitly asks to recover data from it.
+
+Local Supabase link files:
+
+- App linked project: `/home/yash/InduBindu_App/app/supabase/.temp/project-ref`
+- Web linked project: `/home/yash/InduBindu_webadmin_actual/web-admin/supabase/.temp/project-ref`
+
+Credentials:
+
+- Do not embed the Supabase service role key into the Android APK.
+- Web server uses `SUPABASE_SERVICE_ROLE_KEY` from `/home/yash/InduBindu_webadmin_actual/web-admin/.env.production.local`.
+- Android uses anon key from `/home/yash/InduBindu_App/app/.env`.
+- Secrets are intentionally not copied into this handoff. Read them from the local env files when needed.
+
+## 4. Env Files
+
+Web:
+
+- `/home/yash/InduBindu_webadmin_actual/web-admin/.env.production.local`
+
+Important web env names:
+
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_SHOPIFY_CACHE_ID=shopify-cache`
+- `SUPABASE_STATE_TABLE=indubindu_app_state`
+- `SHOPIFY_SHOP_DOMAIN=indubindu.myshopify.com`
+- `SHOPIFY_API_VERSION=2026-01`
+- `SHOPIFY_SYNC_FROM_PREVIEW=1`
+- `WEB_ADMIN_AUTH_REQUIRED=1`
+
+Android:
+
+- `/home/yash/InduBindu_App/app/.env`
+- `/home/yash/InduBindu_App/app/.env.cloudflare.example`
+
+Current Android env includes:
+
+- `EXPO_PUBLIC_SUPABASE_URL="https://pxhotzevcvzqeapyxwig.supabase.co"`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY=...`
+- `EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=""` or redacted/empty. It must stay empty for production APK security.
+- `EXPO_PUBLIC_API_URL="https://indubindu.vercel.app"`
+- `EXPO_PUBLIC_SHOPIFY_PREVIEW_URL="https://pxhotzevcvzqeapyxwig.supabase.co/functions/v1/shopify-preview"`
+
+Important missing/fragile env:
+
+- `EXPO_PUBLIC_FORCE_REMOTE_API="1"` is not currently present in `.env`.
+- In the current `app/src/api/client.ts`, missing this flag means `useRemoteApi=false`, so the app uses `mockAxiosAdapter`.
+- If the intended architecture is direct Supabase writes plus Vercel refresh only, do not blindly force all app actions through the Vercel API. Fix the data/write layer deliberately.
+
+## 5. Database Schema Location
+
+Primary schema file:
+
+- `/home/yash/InduBindu_App/app/supabase/schema.sql`
+
+Important migrations:
+
+- `/home/yash/InduBindu_App/app/supabase/migrations/20260429120000_normalized_indubindu.sql`
+- `/home/yash/InduBindu_App/app/supabase/migrations/20260501100000_speed_indexes.sql`
+- `/home/yash/InduBindu_App/app/supabase/migrations/20260520120000_enable_rls.sql`
+- `/home/yash/InduBindu_App/app/supabase/migrations/20260520133000_merge_legacy_ks_rows.sql`
+- `/home/yash/InduBindu_App/app/supabase/migrations/20260520140000_tighten_rls_write_policies.sql`
+- `/home/yash/InduBindu_App/app/supabase/migrations/20260525090000_add_bank_id_to_team_users.sql`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/supabase/migrations/20260526075000_order_items_updated_at.sql`
+
+Supabase Edge Functions:
+
+- `/home/yash/InduBindu_App/app/supabase/functions/shopify-preview/index.ts`
+- `/home/yash/InduBindu_App/app/supabase/functions/shopify-seed/index.ts`
+
+## 6. Normalized Tables
+
+The active data model is normalized Postgres tables, not old full JSON state as the primary app source.
+
+Main tables:
+
+- `indubindu_customers`
+- `indubindu_orders`
+- `indubindu_order_items`
+- `indubindu_inventory_products`
+- `indubindu_inventory_variants`
+- `indubindu_team_users`
+- `indubindu_timeline_comments`
+- `indubindu_shopify_credentials`
+- `indubindu_app_state`
+
+`indubindu_orders` important columns:
+
+- `id`
+- `shopify_order_id`
+- `order_number`
+- `customer_id`
+- `customer_name`
+- `customer_email`
+- `customer_phone`
+- `customer_phone_digits`
+- `status`
+- `fulfillment_status`
+- `payment_type`
+- `financial_status`
+- `order_value`
+- `total_items`
+- `order_notes`
+- `address`
+- `pincode`
+- `shipping_method`
+- `awb_number`
+- `created_at`
+- `updated_at`
+- `due_date`
+- `raw`
+
+`indubindu_order_items` important columns:
+
+- `id`
+- `order_id`
+- `order_number`
+- `product_name`
+- `product_code`
+- `production_codes`
+- `sku`
+- `size`
+- `quantity`
+- `unit_price`
+- `line_price`
+- `image_url`
+- `variant_id`
+- `barcode`
+- `workflow_status`
+- `inventory_status`
+- `inventory_used`
+- `inventory_quantity_used`
+- `item_notes`
+- `created_at`
+- `due_date`
+- `raw`
+
+Important schema mismatch to remember:
+
+- `indubindu_order_items` originally had no `updated_at`.
+- Web migration `/home/yash/InduBindu_webadmin_actual/web-admin/supabase/migrations/20260526075000_order_items_updated_at.sql` adds it.
+- Some code writes `updated_at`, so verify that migration has actually run on Supabase.
+
+`indubindu_team_users` important columns:
+
+- `id`
+- `name`
+- `role`
+- `phone`
+- `email`
+- `employee_id`
+- `bank_id` after migration
+- `is_active`
+- `created_at`
+- `updated_at`
+
+Valid roles expected by the product:
+
+- `admin`
+- `manager`
+- `cutting`
+- `tailor`
+- `handwork`
+- `qc`
+
+Do not introduce `packing` as a worker role unless the user changes the requirement. Packing/shipping is not part of the worker app.
+
+## 7. RLS / Security Rules
+
+RLS was added because Supabase vulnerability warnings were being shown.
+
+Important intent:
+
+- Web admin server-side code may use service role and bypass RLS.
+- Android app must not contain service role key.
+- Android app should work with anon-safe policies or through controlled server routes.
+- `indubindu_shopify_credentials` is sensitive and should remain locked down.
+
+Known RLS migration files:
+
+- `20260520120000_enable_rls.sql`
+- `20260520140000_tighten_rls_write_policies.sql`
+
+Past Supabase linter warnings:
+
+- Overly permissive `WITH CHECK (true)` policies existed for some write policies.
+- They were tightened in `20260520140000_tighten_rls_write_policies.sql`.
+
+When fixing the Android update problem, check both code and RLS:
+
+- If app direct anon update is expected, policies must allow exactly the worker-safe updates on `indubindu_order_items` and required order fields.
+- If the app uses the web API for mutation, web API must authenticate worker roles and use server-side service role safely.
+- Current user preference: app directly updates Supabase data and calls Vercel API only to refresh dashboard quickly.
+
+## 8. Expected Workflow Behavior
+
+Worker app visible roles:
+
+- Cutter
+- Tailor
+- Handwork worker
+- Quality check
+
+Worker app should not include:
+
+- Admin dashboard
+- Manager dashboard
+- Packing worker flow
+- Shipment worker flow
+- Shopify management UI
+- Customer history if not needed by worker flow
+
+Order/item stages:
+
+- `pendingConfirmation`
+- `confirmed`
+- `readyForCutting`
+- `inCutting`
+- `readyForStitching`
+- `inStitching`
+- `readyForHandwork`
+- `inHandwork`
+- `readyForQc`
+- `readyForRework`
+- `inRework`
+- `readyForShipping`
+- `shipped`
+- `delivered`
+- `cancelled`
+
+Avoid these as active new workflow states:
+
+- `readyForPackaging`
+- `packing`
+- `packaged`
+- `inPackaging`
+
+There may still be legacy compatibility references in code. Do not surface packaging states in the worker app.
+
+## 9. QC And Rework Rules
+
+Expected QC behavior:
+
+- QC approve changes item to `readyForShipping`.
+- QC reject changes item to `readyForRework`.
+- Reject must require a reason.
+- QC is the final worker-visible app stage.
+- After QC approve, no worker in the Android app should do packaging/shipping.
+
+Expected rework behavior:
+
+- Rejected item should be assigned back to the tailor who originally stitched it.
+- Only that original tailor should be able to accept/start that rework.
+- If the tailor is currently `inStitching`, they can finish that current item.
+- After finishing current item, pending assigned rework must be first priority.
+- Tailor should not start a normal stitching item while they have pending assigned rework.
+- Scanning a rework item should move it directly into `inRework` if allowed.
+
+Merged PR related to this:
+
+- PR `#10`: `feat: implement sticky rework assignment and worker busy check`
+- Merged commit: `3ab3a8a`
+- Additional commit before merge: `7405738 Align QC approval with shipping-ready stage`
+
+Risk from the merged rework PR:
+
+- After merge, user reported app stage changes were not reflected in web/Supabase.
+- The PR probably improved local in-app rework rules but did not fully solve the production persistence path.
+
+## 10. KS / Dual QR Logic
+
+Final expected behavior:
+
+- A `KS...D` item is one item in the database.
+- Do not split KS into separate Kurta and Pants database rows.
+- QR generation can print two separate QR cards for KS:
+  - Kurta QR
+  - Pants QR
+- Both QR values must resolve to the same underlying `indubindu_order_items` row.
+- QR generated section should still show the KS item as one item.
+- Ready product / partial ready behavior can be handled later if needed, but do not resurrect split subitem workflow unless the user explicitly changes direction.
+
+Past breakage:
+
+- There were periods where KS rows were split into KK/KP rows.
+- Totals were doubled in some UI paths.
+- Some orders like `900147883`, `900148646`, and `900146209` had duplicate or inconsistent KS/KP rows.
+- Migration `20260520133000_merge_legacy_ks_rows.sql` exists to merge legacy split rows, but verify current DB before assuming it is clean.
+
+## 11. Notes Rules
+
+Expected note behavior:
+
+- Customer note means Shopify/customer-provided note only.
+- Admin/worker/internal note means internal item note, mostly `indubindu_order_items.item_notes`.
+- Saving a new admin/worker note should overwrite the old admin/worker note.
+- Old admin note must not move into customer note.
+- Customer note should not be used as fallback for admin note.
+
+Repeated bug:
+
+- App showed old note under Customer Note and new note under Worker/Admin Note.
+- That means fallback chains mixed customer/order notes with internal item notes.
+
+Open PR `#14` tried to fix note separation but is not merged:
+
+- PR `#14`: `Decouple admin and customer order notes to prevent sync data loss`
+- It adds `admin_notes` to `indubindu_orders`.
+- It adds a web route `POST /api/orders/[orderId]/update`.
+- It edits Android `OrderDetailScreen.tsx` to allow Manager/Admin note editing.
+- It was not merged because the worker app should not gain manager/admin note editing, and the new route allows admin/manager only, which would fail for worker app calls.
+- Useful idea from PR `#14`: separate customer notes and admin/internal notes cleanly.
+- Do not merge PR `#14` blindly.
+
+## 12. Mock-Named Code That Is Still Important
+
+This is one of the biggest sources of confusion.
+
+`/home/yash/InduBindu_App/app/src/mock/mockBackend.ts` is named "mock", but it currently contains production-relevant logic:
+
+- Loads normalized Shopify/Supabase data through `loadNormalizedShopifyDb`.
+- Provides `mockAxiosAdapter` used when the app does not use remote API.
+- Contains worker queue filtering.
+- Contains item stage transition logic.
+- Contains QC/rework logic.
+- Contains scanner-related mutation handling.
+- Contains direct Supabase update helper `syncMutationToPostgres`.
+- Broadcasts `dashboard-refresh`.
+
+This file is not purely useless mock code today. Renaming/removing it is a high-risk refactor until app data flow is stabilized.
+
+Mock/useless/stale pieces that should eventually be removed carefully:
+
+- Deleted `.bak` files are already staged/deleted in the app worktree:
+  - `App.tsx.bak`
+  - `ScannerScreen.tsx.bak`
+  - `mockBackend.ts.bak`
+  - `seedData.ts.bak`
+- `seedData.ts` is still imported by `mockBackend.ts` for fallbacks like inventory/fabric/default data. Do not delete it until all fallback paths are removed or replaced.
+- `AdminDashboard.tsx` was removed locally because Android app should be worker-only.
+- `CustomerHistoryScreen.tsx` was removed locally because worker app scope was reduced.
+
+Open PR `#13` tried to rename `mockBackend.ts` to `DataEngine.ts` and remove lots of backup/static files:
+
+- PR `#13`: `Refactor manufacturing engine and modernize production data flow`
+- Not merged because it is too broad and risky.
+- It edits stale `AdminDashboard` references, package metadata, deletes backups/assets, and restructures paths while the production write bug is unresolved.
+- Do not merge PR `#13` blindly.
+
+## 13. Current App Data Flow Problem
+
+Current app files involved:
+
+- `/home/yash/InduBindu_App/app/src/api/client.ts`
+- `/home/yash/InduBindu_App/app/src/lib/supabase.ts`
+- `/home/yash/InduBindu_App/app/src/mock/mockBackend.ts`
+- `/home/yash/InduBindu_App/app/src/features/manufacturing/screens/ScannerScreen.tsx`
+- `/home/yash/InduBindu_App/app/src/features/manufacturing/screens/ItemDetailScreen.tsx`
+- `/home/yash/InduBindu_App/app/src/features/manufacturing/screens/OrderDetailScreen.tsx`
+- `/home/yash/InduBindu_App/app/src/features/dashboard/screens/WorkerDashboard.tsx`
+
+Current `api/client.ts` behavior:
+
+- Reads `EXPO_PUBLIC_API_URL`.
+- Uses remote API only when `EXPO_PUBLIC_FORCE_REMOTE_API === "1"`.
+- Otherwise uses `mockAxiosAdapter`.
+- Current `.env` does not set `EXPO_PUBLIC_FORCE_REMOTE_API`, so app can use local adapter.
+- A local patch was made to append `/api` to `EXPO_PUBLIC_API_URL`, but if `useRemoteApi=false`, that still does not matter.
+
+Current `src/lib/supabase.ts` behavior:
+
+- Creates Supabase client with anon key.
+- `supabaseWriteClient = supabaseClient`.
+- No service role in app, which is correct for security.
+
+Current `mockBackend.ts` behavior:
+
+- `loadRemoteDb('shopify')` loads normalized Supabase tables, not `indubindu_app_state`.
+- `persistRemoteDb('shopify')` currently only broadcasts `dashboard-refresh`; it does not write the full JSON blob.
+- `syncMutationToPostgres(db, pathname, data)` tries to write targeted patches to normalized tables after mutations.
+- A local uncommitted patch expanded row matching in `syncMutationToPostgres` because exact `id` matching caused the "No indubindu_order_items row was updated" popup.
+
+Important unresolved risk:
+
+- The local expanded matching patch has compiled, but the user still reports app writes are not working. Treat this as not verified.
+- Need test with one real QR/order and inspect the exact Supabase row before and after scan.
+- Need decide final architecture:
+  - Either true direct Supabase mutation from app with anon-safe RLS and broadcast/refresh call to web.
+  - Or Vercel API mutation using worker auth and service role.
+- User explicitly said: direct Supabase update, Vercel API only for refresh.
+
+## 14. Web Data Flow
+
+Important web files:
+
+- `/home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/normalizedDb.ts`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/state.ts`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/operations.ts`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/app/dashboard/page.tsx`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/app/api/items/[itemId]/route.ts`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/app/api/orders/[orderId]/route.ts`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/app/api/workers/route.ts`
+- `/home/yash/InduBindu_webadmin_actual/web-admin/app/api/inventory/route.ts`
+
+Current web normalized behavior:
+
+- `normalizedDb.ts` loads and writes normalized Supabase tables.
+- `updateItemInDb(itemId, payload)` updates `indubindu_order_items`.
+- A local uncommitted patch expanded fallback matching in `updateItemInDb` so it can find item by more than exact id/barcode.
+- `broadcastRefreshSignal()` sends Supabase Realtime broadcast on channel `dashboard-refresh`.
+- `app/dashboard/page.tsx` subscribes to `dashboard-refresh` and reloads dashboard state.
+
+Merged web latency/refresh PRs:
+
+- PR `#6`: broadcast-driven refresh, commit `b28ec1c` / `2e0826c`.
+- PR `#7`: parallel bulk processing and row-level status indicators, commit `e204acb` / `ea901a5`.
+- PR `#9`: optimistic UI updates and non-blocking toasts, commit `a5765f4` / `5f9c0c4`.
+- Follow-up commit: `78d8990 Polish optimistic dashboard feedback`.
+
+Known issue after these:
+
+- Some web UI changes reflected faster, but app-to-web persistence is still broken because app writes are not reliably reaching normalized Supabase rows.
+
+## 15. Open PRs
+
+There are currently four open Jules PRs.
+
+PR `#11`: `feat: implement worker productivity hub and paginated history`
+
+- URL: `https://github.com/YashMahawa/InduBindu/pull/11`
+- Goal: Worker Productivity Hub in Android app, period chips, paginated history, FlatList for history/order detail.
+- Files touched:
+  - `app/src/features/dashboard/screens/WorkerDashboard.tsx`
+  - `app/src/features/manufacturing/screens/OrderDetailScreen.tsx`
+  - `app/src/features/manufacturing/screens/ProductivityHubScreen.tsx`
+  - `app/src/mock/mockBackend.ts`
+  - `app/src/navigation/RootNavigator.tsx`
+- Not merged because it adds app calls to `/workers/:id/history` but only implements that endpoint in `mockBackend.ts`.
+- Production app should not depend on mock adapter for this.
+- To merge later, add a real web or direct Supabase-backed worker history endpoint/data path that returns the same paginated shape and max 50 records.
+
+PR `#12`: `Migrate mobile sync to record-level architecture for data integrity`
+
+- URL: `https://github.com/YashMahawa/InduBindu/pull/12`
+- Goal: Move mobile sync away from monolithic JSON state into record-level normalized table writes.
+- Files touched:
+  - `app/src/mock/mockBackend.ts`
+- Not merged because:
+  - Direction is useful, but implementation was not safe as-is.
+  - Note writes had dangerous fallbacks to shared/customer instructions.
+  - No-row update failures needed to surface cleanly.
+  - It could not be verified cleanly in isolation due app dependency/lockfile state.
+- Some narrow ideas were applied locally, but current app update path remains broken.
+- Do not merge blindly.
+
+PR `#13`: `Refactor manufacturing engine and modernize production data flow`
+
+- URL: `https://github.com/YashMahawa/InduBindu/pull/13`
+- Goal: Rename `mockBackend.ts` to `DataEngine.ts`, remove mock naming, delete seed/static backups, restructure into engine/workflow-service.
+- Not merged because it is too broad and risky while production writes are broken.
+- It deletes many backup/assets folders, edits stale `AdminDashboard`, changes package metadata, and moves files.
+- Do not merge until the current data flow is stable and there is a deliberate refactor plan.
+
+PR `#14`: `Decouple admin and customer order notes to prevent sync data loss`
+
+- URL: `https://github.com/YashMahawa/InduBindu/pull/14`
+- Goal: Add `admin_notes` to orders and separate customer/admin notes.
+- Not merged because:
+  - It adds Manager/Admin note editing inside the worker Android app, which violates worker-only app scope.
+  - It adds a web route that only allows admin/manager, so worker app calls would fail.
+- Useful idea: database-level separation of customer notes vs internal/admin notes.
+- Do not merge blindly.
+
+## 16. Recent Merged PRs And Side Effects
+
+Merged PR `#10`: sticky rework assignment and worker busy check
+
+- Commit: `3ab3a8a`
+- Intended to ensure QC rework returns to original tailor and blocks normal work while pending rework exists.
+- User later reported app changes did not reflect in web/Supabase.
+- Treat rework rules as desired, but verify actual persistence.
+
+Merged PR `#9`: optimistic action feedback
+
+- Intended to make dashboard actions feel faster.
+- Follow-up fixed toasts that did not auto-dismiss.
+- Risk: optimistic UI can make it look like something worked even if DB write failed.
+
+Merged PR `#7`: parallel bulk processing and row-level indicators
+
+- Intended to improve bulk actions latency and feedback.
+- Watch for partial failures and stale UI if DB writes fail.
+
+Merged PR `#6`: broadcast-driven refresh
+
+- Intended to reduce dashboard latency by listening to `dashboard-refresh`.
+- Still requires actual DB writes to be correct.
+
+## 17. Current Dirty Worktree
+
+Android repo currently has many uncommitted changes. Do not revert them blindly.
+
+Important modified/deleted app paths:
+
+- `app/src/api/client.ts`
+- `app/src/mock/mockBackend.ts`
+- `app/src/features/manufacturing/screens/ScannerScreen.tsx`
+- `app/src/features/manufacturing/screens/ItemDetailScreen.tsx`
+- `app/src/features/manufacturing/screens/OrderDetailScreen.tsx`
+- `app/src/features/dashboard/screens/WorkerDashboard.tsx`
+- `app/src/lib/supabase.ts`
+- `app/src/features/dashboard/screens/AdminDashboard.tsx` deleted
+- `app/src/features/manufacturing/screens/CustomerHistoryScreen.tsx` deleted
+- `.bak` files deleted
+
+Web repo currently has uncommitted changes:
+
+- `src/lib/server/normalizedDb.ts`
+- `src/lib/server/operations.ts`
+- `src/lib/server/state.ts`
+- `../SUPABASE_AGENT_HANDOFF.txt` untracked relative to web-admin repo
+
+Important: some local scripts under `web-admin/` and `web-admin/scripts/` are untracked debugging/backfill scripts. Do not commit them without reviewing.
+
+## 18. Build And Verification Commands
+
+Android typecheck:
+
+```bash
+source ~/.nvm/nvm.sh
+nvm use 20.19.4
+cd /home/yash/InduBindu_App/app
+npx tsc --noEmit --pretty false
+```
+
+Android release build:
+
+```bash
+source ~/.nvm/nvm.sh
+nvm use 20.19.4
+cd /home/yash/InduBindu_App/app/android
+NODE_ENV=production ./gradlew --no-daemon assembleRelease
+```
+
+APK output:
+
+```text
+/home/yash/InduBindu_App/app/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+```
+
+Last known release build result:
+
+- Build succeeded on 2026-05-27.
+- APK size was about `39M`.
+- It was sent to phone `T2 5G` via KDE Connect.
+- User still says app is broken and does not update Supabase/web, so do not treat build success as behavior success.
+
+KDE Connect send:
+
+```bash
+bash /home/yash/bin/send_indubindu_apk.sh
+```
+
+Or direct:
+
+```bash
+kdeconnect-cli --share /home/yash/InduBindu_App/app/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk --device 5a848f327bc24824a8014765fff31464
+```
+
+Device:
+
+- Name: `T2 5G`
+- KDE Connect id seen recently: `5a848f327bc24824a8014765fff31464`
+
+Web build:
+
+```bash
+cd /home/yash/InduBindu_webadmin_actual/web-admin
+npm run build
+```
+
+Last known web build:
+
+- Passed after local changes to `normalizedDb.ts`.
+
+## 19. Correct Fresh Debugging Plan For Current Broken App Writes
+
+Start here in a fresh session:
+
+1. Confirm whether the installed APK is using remote API or local adapter.
+   - Inspect bundled env behavior.
+   - Current code requires `EXPO_PUBLIC_FORCE_REMOTE_API="1"` for remote API.
+   - Current user now wants direct Supabase update, so decide whether remote API should be used only for refresh or not used for mutations.
+
+2. Trace one real scan end to end.
+   - Pick one order/item that is visible in web.
+   - Query `indubindu_order_items` before scan by `id`, `barcode`, `order_number`, and `product_code`.
+   - Scan in app.
+   - Query the same row after scan.
+   - Check `workflow_status`, `raw.currentStage`, `raw.workflowStatus`, `raw.assignedWorkerId`, `raw.stageTimeline`, and `updated_at`.
+
+3. Check RLS.
+   - If app writes directly with anon key, verify anon can update the intended columns.
+   - If RLS blocks anon update, either adjust policy narrowly or use a server-side route with worker auth.
+   - Do not put service role in APK.
+
+4. Fix the app data path.
+   - Remove dependence on `mockAxiosAdapter` for production worker mutations.
+   - Keep worker queue loading lightweight.
+   - Do not reintroduce app-side Shopify fetch/sync.
+   - App should read/write normalized Supabase tables and only signal Vercel/dashboard refresh.
+
+5. Fix scanner retry UX if still broken.
+   - Error popups should reset scanning state.
+   - User should not have to leave scanner after a warning.
+
+6. Verify web refresh separately.
+   - Once Supabase row changes, the web dashboard should receive `dashboard-refresh` or poll/reload and show the changed state.
+   - If row changes but web stays stale, debug web refresh.
+   - If row does not change, debug app write/RLS first.
+
+## 20. User Preferences And Constraints
+
+- User wants direct execution, not long abstract planning.
+- User gets frustrated when stale folders or old APKs are used.
+- Build Android on the laptop for this project unless the user explicitly says otherwise.
+- Do not use raid server for this project now.
+- Send APK using KDE Connect.
+- Do not use Telegram unless explicitly asked.
+- Keep app worker-only.
+- Do not reintroduce packing/shipping worker app flows.
+- Do not use old Supabase project.
+- Do not push before user tests if they ask to test locally first.
+- Do not merge Jules PRs blindly; review behavior against the expected rules above.
+
+## 21. Short List Of Things Still To Fix
+
+Most urgent:
+
+- Android app writes must update normalized Supabase rows reliably.
+- Web must reflect Android app worker updates quickly.
+- Scanner must not get stuck after error popups.
+
+Next:
+
+- Verify rework assignment actually persists and enforces original tailor priority.
+- Verify QC approve writes `readyForShipping`, not `readyForQc` or `readyForPackaging`.
+- Verify notes no longer leak old admin note into customer note.
+- Add worker productivity hub only after real production data endpoint/path exists.
+- Clean up mock naming only after data flow is stable.
+
+## 22. Do Not Lose This Mental Model
+
+The live system should be:
+
+- Shopify/Supabase Edge Function fetches Shopify data into normalized Supabase tables.
+- Web admin reads/writes normalized Supabase tables using server-side service role.
+- Android worker app reads/writes normalized Supabase tables for worker actions without service role in APK.
+- Vercel/web API or Supabase Realtime broadcast is used to refresh dashboard quickly.
+- `indubindu_app_state` may exist for compatibility/cache, but it should not be the app's main write surface for worker actions.
+- `mockBackend.ts` is badly named and confusing, but currently contains real app engine logic. Treat it carefully until replaced.
+

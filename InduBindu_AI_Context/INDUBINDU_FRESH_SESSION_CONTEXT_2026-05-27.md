@@ -790,4 +790,15 @@ The live system should be:
   - The script merged the multiple "readyForQc" entries (combining the `startedAt` from the first and `completedAt`/worker details from the second) and discarded the redundant uncompleted "inCutting" logs.
   - The timeline is now clean: `readyForCutting` → `inCutting` → `readyForStitching` → `inStitching` → `readyForQc` → `readyForRework`.
 
+## 28. Final Rework Priority, Queue Visibility, & 1-Active-Item Limit (Added 2026-05-27)
+* **Earlier Behavior**: QC rejection bypassed `readyForRework` and moved items directly to `inRework`. In the UI, the item's badge was hardcoded to display "Ready For Rework" simply because the QC approval flag was false, causing action buttons to gray out and locking the worker.
+* **New Behavior**:
+  - **QC Rejection Exception**: When QC rejects an item, it now correctly transitions to `readyForRework`. However, as a special exception, it *auto-assigns* this item to the original tailor found in the timeline.
+  - **Hidden Queue**: `readyForRework` items are explicitly filtered out of the worker's active queue on the Dashboard (`WorkerDashboard.tsx`). The worker cannot see these items until they physically scan the garment's barcode to transition it into `inRework`.
+  - **Strict 1-Active-Item Limit**: The backend (`mockBackend.ts` and `operations.ts`) strictly enforces that a worker can only have **1 active item** (`inCutting`, `inStitching`, `inHandwork`, `inPackaging`, or `inRework`) at a time.
+    - If a worker has an active normal item (`inStitching`), they are blocked from starting an `inRework` item until the active one is sent to QC.
+    - If a worker has ANY pending `readyForRework` items assigned to them, they are blocked from assigning/starting a *new* normal item.
+    - They *can* hold multiple `readyForRework` items in their hidden queue while they finish their active item.
+  - **UI Display Fix**: Removed the hardcoded UI override in `ItemDetailScreen.tsx` that forced the display stage to `readyForRework` when `qcDecision.approved === false`. The app now strictly trusts the backend's `currentStage` as the source of truth, ensuring buttons and badges accurately reflect `inRework` and do not incorrectly lock the user.
+
 

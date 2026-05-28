@@ -801,17 +801,17 @@ The live system should be:
     - They *can* hold multiple `readyForRework` items in their hidden queue while they finish their active item.
   - **UI Display Fix**: Removed the hardcoded UI override in `ItemDetailScreen.tsx` that forced the display stage to `readyForRework` when `qcDecision.approved === false`. The app now strictly trusts the backend's `currentStage` as the source of truth, ensuring buttons and badges accurately reflect `inRework` and do not incorrectly lock the user.
 
-## 33. Inventory Size Fields & Personalized QR Labels (Added 2026-05-28)
+## 33. Inventory Size Field Consolidation & Personalized QR Labels (Updated 2026-05-28)
 * **Inventory Update**: 
-  - Added `waist`, `length`, and `height` columns to the `indubindu_inventory_variants` Supabase table.
-  - Replaced the "Source" column in the Web Admin Inventory dashboard with three editable columns: **Waist (inches)**, **Length (inches)**, and **Height (inches)**.
-  - Updated `ReadyInventory` types and `updateInventoryInDb` to allow admins to save these measurements.
-  - Measurements persist in the database and are used for production labels.
+  - Refactored the database to replace the individual `waist`, `length`, and `height` columns with a single `custom_size` (text) column in the `indubindu_inventory_variants` Supabase table.
+  - The Web Admin Inventory dashboard now features a single **Size (Custom)** column that allows any text input (e.g., "W: 32 L: 34 H: 12" or "Custom Fit").
+  - Updated `ReadyInventory` types and database mapping logic to support this consolidated field.
+  - This allows admins maximum flexibility when entering specific garment measurements.
 * **Custom QR Labels**:
   - Updated the PDF generation logic (`exportCodesPdf`) to include personalized text: **"Handcrafted for [Customer Name]"** below each QR code.
-  - The customer's name is rendered in a bold-italic font to make it stand out.
-  - The label now explicitly displays the item's measurements: `W: [Waist]" • L: [Length]" • H: [Height]"` above the QR code.
-  - The layout was adjusted to accommodate these new fields while maintaining a clean A4 card structure.
+  - The customer's name is rendered in a bold-italic font for a premium feel.
+  - The QR label now prints the exact text from the **Size (Custom)** field directly above the QR code.
+  - The layout ensures that custom measurement strings are displayed clearly for the production team.
 
 ## 29. Dynamic Stitching Wages & Rate Customization (Added 2026-05-28)
 * **Earlier Behavior**: Stitching wages in the app were hardcoded or used static/arbitrary placeholder rates which did not scale or match actual business operations.

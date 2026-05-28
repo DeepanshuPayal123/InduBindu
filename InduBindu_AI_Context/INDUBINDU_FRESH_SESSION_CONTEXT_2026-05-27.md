@@ -809,6 +809,7 @@ The live system should be:
   - Regular items (non-KS) continue to show a single flexible **Size (Custom)** input.
 * **Custom QR Labels**:
   - Updated the PDF generation logic (`exportCodesPdf`) to include personalized text: **"Handcrafted for [Customer Name]"** below each QR code.
+  - **Barcode ID Text Removal under QRs**: When printing in QR mode (`exportMode === 'qr'`), the system no longer prints the raw barcode text at the bottom. The visual card height is kept at `82` unchanged, guaranteeing that the personalized "Handcrafted for [Customer Name]" text is clearly visible, uncluttered, and highly readable.
   - **Split-Size Printing**: For Kurta Sets, which generate two QR cards (Kurta `KK` and Pants `KP`), the system now splits the measurements:
     - The **Kurta (KK)** label prints only the **Top** measurements.
     - The **Pants (KP)** label prints only the **Bottom** measurements.
@@ -821,6 +822,14 @@ The live system should be:
   - **Dynamic Wages Database**: Added the `indubindu_wages_rates` Supabase table storing rates for `kurta_set`, `kurta`, `pants`, `top`, `dress`, `saree_dress`, `jackets_full`, `jackets_half`. These rates are seeded, fast, and fully customizable via a new API and UI in the web dashboard without consuming excessive Vercel or Supabase resources.
   - **Shopify Product Type Matching & Fallback**: App and web compute wages dynamically. If the worker is a tailor, it evaluates the item's `productType` metadata (e.g. `KURTASET`, `KURTAS`, `PANTS`, `JACKETS`) from Shopify first. If no matching `productType` exists, it uses robust regex matching against the bilingual item title (e.g., matching "kurta set" -> `kurta_set`, "nehru" -> `jackets_half`).
   - **Historical Backfill**: Historical database items have been backfilled with correct `product_type` column values from Shopify metadata/bi-lingual regex title patterns to ensure historical earnings calculations are 100% accurate.
+
+## 34. Exclude Rework Wages & Dynamic QC Rates (Added 2026-05-28)
+* **Exclude Rework from Wages & Completed Items**: 
+  - **Concept**: Rework is a tailor's mistake, so they are not paid extra for it, and it should not increase their completed items counts.
+  - **Web Admin & Mobile App Alignment**: Configured the timeline parsing logic on both web (`operations.ts`, `state.ts`) and mobile app (`mockBackend.ts`, `WorkerDashboard.tsx`) to strictly ignore `readyForRework`, `inRework`, and `rework` stages when aggregating daily, weekly, or monthly completed items and calculating total earnings. This guarantees a perfect 1-to-1 visual alignment of worker wages and completed item history between the mobile worker app and the Next.js web dashboard.
+* **Dynamic Quality Check (QC) Rates**:
+  - **Dynamic Wages for QC**: Replaced the static, flat ₹110 QC rate with category-specific dynamic wages (`qc_kurta_set`: ₹120, `qc_kurta`: ₹60, `qc_pants`: ₹50, `qc_top`: ₹50, `qc_dress`: ₹80, `qc_saree_dress`: ₹120, `qc_jackets_full`: ₹120, `qc_jackets_half`: ₹80) matching the product type complexity.
+  - **Web Dashboard Rates Editor**: Added a new **"Quality Check — QC"** configuration tab to the Web Admin piece rates config dashboard. Managers can now modify and customize QC rates dynamically in the same HSL card layout alongside tailor stitching and cutter cutting rates, seeded instantly in the `indubindu_wages_rates` table on Supabase.
 
 ## 30. Simplified English Earnings View & Paginated Completed Orders (Added 2026-05-28)
 * **Earlier Behavior**: The worker dashboard earnings display was tech-heavy and lacked clear daily, weekly, and monthly separation. Also, loading all historical completed orders on a single screen caused app crashes. Initially, Devanagari text was added, and wide button labels like "THIS WEEK" and "THIS MONTH" caused text overflow, wrapping, and unequal physical button sizes.

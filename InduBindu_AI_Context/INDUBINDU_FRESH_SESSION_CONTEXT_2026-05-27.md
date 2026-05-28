@@ -804,14 +804,16 @@ The live system should be:
 ## 33. Inventory Size Field Consolidation & Personalized QR Labels (Updated 2026-05-28)
 * **Inventory Update**: 
   - Refactored the database to replace the individual `waist`, `length`, and `height` columns with a single `custom_size` (text) column in the `indubindu_inventory_variants` Supabase table.
-  - The Web Admin Inventory dashboard now features a single **Size (Custom)** column that allows any text input (e.g., "W: 32 L: 34 H: 12" or "Custom Fit").
-  - Updated `ReadyInventory` types and database mapping logic to support this consolidated field.
-  - This allows admins maximum flexibility when entering specific garment measurements.
+  - **Dual-Input for KS Items**: The Web Admin Inventory dashboard automatically detects Kurta Set ("KS") SKUs. For these items, it shows **two separate input boxes** with placeholders **"Top"** and **"Bottom"** instead of one.
+  - **Unified Storage**: Both measurements are stored in the single `custom_size` column using a standard separator (e.g., `T:32 | B:34`). The UI seamlessly parses and combines these values.
+  - Regular items (non-KS) continue to show a single flexible **Size (Custom)** input.
 * **Custom QR Labels**:
   - Updated the PDF generation logic (`exportCodesPdf`) to include personalized text: **"Handcrafted for [Customer Name]"** below each QR code.
+  - **Split-Size Printing**: For Kurta Sets, which generate two QR cards (Kurta `KK` and Pants `KP`), the system now splits the measurements:
+    - The **Kurta (KK)** label prints only the **Top** measurements.
+    - The **Pants (KP)** label prints only the **Bottom** measurements.
+  - Regular items print their full custom size text as before.
   - The customer's name is rendered in a bold-italic font for a premium feel.
-  - The QR label now prints the exact text from the **Size (Custom)** field directly above the QR code.
-  - The layout ensures that custom measurement strings are displayed clearly for the production team.
 
 ## 29. Dynamic Stitching Wages & Rate Customization (Added 2026-05-28)
 * **Earlier Behavior**: Stitching wages in the app were hardcoded or used static/arbitrary placeholder rates which did not scale or match actual business operations.

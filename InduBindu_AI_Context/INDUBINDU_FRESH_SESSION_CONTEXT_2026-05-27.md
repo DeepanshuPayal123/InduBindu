@@ -801,6 +801,18 @@ The live system should be:
     - They *can* hold multiple `readyForRework` items in their hidden queue while they finish their active item.
   - **UI Display Fix**: Removed the hardcoded UI override in `ItemDetailScreen.tsx` that forced the display stage to `readyForRework` when `qcDecision.approved === false`. The app now strictly trusts the backend's `currentStage` as the source of truth, ensuring buttons and badges accurately reflect `inRework` and do not incorrectly lock the user.
 
+## 33. Inventory Size Fields & Personalized QR Labels (Added 2026-05-28)
+* **Inventory Update**: 
+  - Added `waist`, `length`, and `height` columns to the `indubindu_inventory_variants` Supabase table.
+  - Replaced the "Source" column in the Web Admin Inventory dashboard with three editable columns: **Waist (inches)**, **Length (inches)**, and **Height (inches)**.
+  - Updated `ReadyInventory` types and `updateInventoryInDb` to allow admins to save these measurements.
+  - Measurements persist in the database and are used for production labels.
+* **Custom QR Labels**:
+  - Updated the PDF generation logic (`exportCodesPdf`) to include personalized text: **"Handcrafted for [Customer Name]"** below each QR code.
+  - The customer's name is rendered in a bold-italic font to make it stand out.
+  - The label now explicitly displays the item's measurements: `W: [Waist]" • L: [Length]" • H: [Height]"` above the QR code.
+  - The layout was adjusted to accommodate these new fields while maintaining a clean A4 card structure.
+
 ## 29. Dynamic Stitching Wages & Rate Customization (Added 2026-05-28)
 * **Earlier Behavior**: Stitching wages in the app were hardcoded or used static/arbitrary placeholder rates which did not scale or match actual business operations.
 * **New Behavior**:

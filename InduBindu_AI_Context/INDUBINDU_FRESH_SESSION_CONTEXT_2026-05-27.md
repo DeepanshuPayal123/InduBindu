@@ -873,3 +873,26 @@ The live system should be:
 ### Build Notes
 * `@expo/env/build/parse.js` was patched to polyfill `util.parseEnv` (Node ≥22 API) for Node 20.x compatibility. Patch is in `node_modules` — re-apply if `node_modules` is wiped.
 * Release build command: `NODE_ENV=production ./gradlew assembleRelease` (run from `android/` directory).
+
+## 35. Wages & QC Alignments, Shipment Toggle, Camera Permission, and Database Migration (Added 2026-05-29)
+
+* **Unified active `inQualityCheck` stage**:
+  - Added `inQualityCheck` (displays as **"In Quality Check"**) as an active workflow stage in both the web and mobile systems.
+  - Setup stage transition DAG: `readyForQc` → `inQualityCheck` → `readyForShipping` or `readyForRework`.
+  - Backfilled inspector details (`workerId` and `workerName`) on the completed timeline event to calculate correct QC wages and align history records 100%.
+* **Direct Accept/Reject Actions (Mobile App)**:
+  - Replaced the single `'Start QC'` action button with direct **Accept** and **Reject** buttons in `ItemDetailScreen.tsx`.
+  - Tapping **Accept** immediately triggers a direct confirmation alert (`'Confirm QC Approval'`) and processes the approval.
+  - Tapping **Reject** opens the modal immediately to prompt for a rejection reason, simplified to exclude the redundant Accept button and stretch Reject to span the full width.
+* **Scanner Stage Auto-Transition**:
+  - Scanning a `"Ready for QC"` item immediately shifts it to the active `"In Quality Check"` stage and assigns the scanned QC worker.
+* **Camera Permission Fallback UX**:
+  - Added an automatic request when the permission state is undetermined.
+  - Rendered a highly visible **"Grant Permission"** button on the fallback screen when permission is not granted, allowing workers to easily trigger the camera prompt.
+* **Disable Hand Work Wages**:
+  - Configured both web `state.ts` and mobile `mockBackend.ts` to return `0` fallback rates for the `handwork` category.
+* **Shipment Bulk Toggle Selection**:
+  - Rendered a **"Toggle Selection"** button along with a selection counter directly below the filters row in all Shipment tabs (Partially Ready, Ready for Shipping, and All) in `page.tsx`.
+* **Database Bulk Migration Script**:
+  - Created a standalone bulk migration script in `scripts/migrate-qc-db.js` using Supabase environment variables to clean up duplicates and restore wages historically.
+

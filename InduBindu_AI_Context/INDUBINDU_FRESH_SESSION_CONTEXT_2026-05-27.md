@@ -1005,10 +1005,77 @@ The live system should be:
   - Fix: Updated the mount `useEffect` in `app/dashboard/page.tsx` to run a force-sync load on initial load / page refresh. In `app/api/dashboard/route.ts`, when `syncRequested` is true, after updating database rows, we call `await broadcastRefreshSignal()` to broadcast a refresh version bump to all other open dashboard channels, keeping all active browser windows synchronized without duplicate Shopify queries.
 * **Simplified Shipment Export**:
   - Bug: Shipment XLSX export contained extra columns (`Ready Items`, `Total Items`) that were unnecessary.
-  - Fix: Restricted the columns inside the `exportToXlsx` mapping in `app/dashboard/page.tsx` to only return exactly two columns: `Status` (Complete or Partial) and `Order Number`.
+  - Fix: Restricted the columns inside the `exportToXlsx` mapping in `app/dashboard/page.tsx` to only return exactly two columns: `Order Number` (in the first column) and `Status` (Complete or Partial, in the second column) matching your specific workflow formatting requirements.
 * **Clean Grouped Worker Wages Export**:
   - Bug: Worker details Excel export exposed sensitive profile data (role, phone, email, employee ID, bank ID) and returned non-numeric formatted money strings (e.g. `Rs 150`), making calculations difficult.
   - Fix: Rewrote `exportWorkerReport` in `app/dashboard/workers/[workerId]/page.tsx` to completely remove the `Summary` sheet. Added an `Order Earnings` sheet that aggregates total earnings grouped by order number, alongside the `Daily` and `Details` sheets. All earnings columns now output raw numeric values for easy spreadsheet calculations.
 * **Verification**:
   - Next.js local build compile and typechecking successfully pass.
+
+## 43. Shopify Webhook Registration and Verification (Added 2026-05-31)
+* **Status**: Cleanly registered and fully active on Shopify.
+* **Details**:
+  - **Topics**: `orders/create` and `orders/updated`.
+  - **Webhook URL**: `https://indubindu.vercel.app/api/webhooks/shopify`.
+  - **Active Shopify Token**: Stored in Supabase credentials row ID `3`. The raw token value must not be written into tracked files or git history.
+  - **Missed Orders Explanation**: Investigated why Shopify orders `#149210` to `#149220` (created between 8:29 PM and 10:08 PM IST on 2026-05-31) did not automatically sync to Supabase. Found that these orders were created *before* the webhooks were registered on Shopify (which originally occurred at 10:23 PM IST). This timing gap explains the missing orders.
+  - **Clean State Re-registration**: Executed `register_webhooks.mjs` to completely unregister all existing webhooks and re-register them with the active Shopify API credentials under Shopify API version `2026-01`. Verified that they are registered successfully and the live Next.js endpoint responds perfectly to test payloads (bypassing signature checks because `SHOPIFY_WEBHOOK_SECRET` is not set).
+  - **Future Sync**: All new orders created after 10:28 PM IST today will trigger these active webhooks and sync automatically and instantly to Supabase.
+
+## 44. Self-Healing localStorage Cache Pruning (Added 2026-05-31)
+* **Bug**:
+  - Console and browser errors: `DOMException: The quota has been exceeded. NextJS 14` occurring during client-side pre-population or hydration of local cache.
+* **Root Cause**:
+  - The browser's `localStorage` (typically capped at 5MB) became filled with heavy historical data caches and worker caches over time, causing subsequent `localStorage.setItem()` attempts to crash the script.
+* **Fix**:
+  - Implemented an elegant, self-healing cache-pruning wrapper around `localStorage` operations.
+  - When a `QuotaExceededError` (DOMException code 22) is caught, the system automatically runs a cleanup cycle: it logs the warning, preserves your active login state, and selectively deletes older, non-critical, or large cache entries (like `indubindu:web-admin:dashboard-cache`, and worker-caches) to reclaim storage.
+  - This prevents UI freezes and crash popups, allowing the dashboard to function seamlessly even with limited storage.
+
+## 45. Web Dashboard UI Simplification & CSS-Animated Worker Earnings Chart (Added 2026-05-31)
+* **Manual Refresh/Sync Buttons Removal**:
+  - **Concept**: Since live Shopify webhooks are now registered and successfully syncing in the cloud, manual "Force Sync" or "Refresh from Shopify" buttons in the dashboard header are redundant and confusing to users.
+  - **Fix**: Removed all manual Shopify sync/refresh buttons from the dashboard UI. The site now loads instant database-backed states. Normal page loads or `F5` refreshes skip initiating expensive Shopify fetches if the cached data is fresh, optimizing Vercel and Shopify execution time.
+* **Interactive CSS Bar Chart on Worker Profiles**:
+  - **Concept**: The daily completed wages list in the worker detail view was previously a boring static table that was hard to scan.
+  - **Fix**: Replaced the static table with a premium, sleek CSS-animated interactive bar chart.
+  - **Features**:
+    - Bars auto-scale height dynamically relative to the worker's highest single-day earning in the selected date range.
+    - Hovering over any bar reveals a beautiful tooltip showing the exact Date, total Earnings (properly formatted as currency), and total Completed Items for that day.
+    - Uses existing HSL variable colors for hover effects, offering a premium and state-of-the-art interactive experience.
+
+## 46. Safe Realtime + Matching Hardening Pass (Added 2026-05-31)
+* **Scope**:
+  - Applied a low-risk smoothing pass in the web admin only.
+  - No push was performed.
+  - No RLS relaxation, no service-role exposure to Android, no schema migration, and no webhook architecture rewrite were introduced in this pass.
+* **Dashboard refresh behavior**:
+  - `broadcastRefreshSignal()` in `web-admin/src/lib/server/normalizedDb.ts` now accepts an optional `{ publish?: boolean }` flag.
+  - Added `notifyDashboardRefresh(reason)` which first writes the durable refresh-version signal row through `publishDashboardRefreshSignal(reason)` and then sends the Supabase Realtime broadcast in the background without re-publishing the version row.
+  - `syncShopifyPreviewPayloadToNormalized`, `updateOrderInDb`, `updateInventoryInDb`, and team-user mutations now use this path so dashboard refresh state is durably recorded first, while the websocket-style broadcast no longer blocks the main mutation response.
+  - This is the current preferred behavior and supersedes the earlier note that `updateOrderInDb()` should always directly `await broadcastRefreshSignal()` as the full end-to-end step.
+* **Webhook handling hardening**:
+  - `web-admin/app/api/webhooks/shopify/route.ts` now verifies HMAC signatures with `crypto.timingSafeEqual` instead of a plain string equality check.
+  - The webhook route no longer triggers an extra duplicate dashboard broadcast after `syncShopifyPreviewPayloadToNormalized()` because the normalized sync path already performs the refresh notification.
+  - `SHOPIFY_WEBHOOK_SECRET` is still not set in the current live environment, so production webhook signature verification is still bypassed there until that secret is configured. Webhooks themselves remain registered and working.
+* **Barcode / item resolution hardening**:
+  - `updateItemInDb()` now performs a bounded multi-variant lookup across both `id` and `barcode` using the shared identity variants rather than only exact-match fallback steps.
+  - This improves matching for canonical IDs and piece-suffixed forms such as `-KK`, `-KP`, `::KK`, and `::KP`, reducing `No indubindu_order_items row was updated...` style misses when the same item exists under a related variant.
+* **Internal notes guardrail**:
+  - `mapDbItem()` no longer falls back `adminNote` to `raw.sharedInstructions`.
+  - Updating item notes no longer writes `sharedInstructions` as a side effect.
+  - KS merge helpers also stop backfilling or deleting `sharedInstructions` when merging internal notes.
+  - Treat `item_notes` / `raw.adminNote` as the internal note sources; do not treat customer-facing shared instructions as an internal-note fallback.
+* **Shipment export current state**:
+  - Shipment XLSX export in `web-admin/app/dashboard/page.tsx` now includes:
+    - `Order Number`
+    - `Status`
+    - `Items Ready`
+    - `Total Items`
+    - `Ready Label`
+  - This supersedes the earlier note in section 42 that the export was intentionally reduced to only `Order Number` and `Status`.
+* **Small dashboard correctness cleanup**:
+  - Added the missing `manageOrderSearchIndex` dependency to the `manageOrders` memo in `app/dashboard/page.tsx` to keep React/lint behavior clean.
+* **Verification**:
+  - `cd /home/yash/InduBindu_webadmin_actual/web-admin && npm run build` passed successfully after this pass.
 

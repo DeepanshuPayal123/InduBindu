@@ -1120,6 +1120,13 @@ The live system should be:
     - On every new order event or Shopify webhook sync, the search table automatically and instantly cleans up any older months as soon as a new month starts.
     - All recent orders (within the 2-calendar-month IST window, including today's latest orders) remain synchronized in the fast search table.
     - Since `order_value` and `total_items` are stored as integers/numeric values, they consume negligible extra database storage while keeping search loads highly optimized.
+* **Instant Search Resetting & Alphanumeric Validation**:
+  - **Concept**: Deleting characters or typing empty spaces/punctuation in search boxes should not invoke slow queries or get stuck on stagnant search states. It should restore the normal dashboard instantly.
+  - **Fix**: Added highly responsive `useEffect` triggers to the four primary dashboard search inputs (Orders, Shipment, Manufacturing, and Inventory).
+  - **Behavior**:
+    - As soon as the user deletes characters such that the search box becomes empty or contains no alphanumeric characters (`/[a-zA-Z0-9]/`), the active search state is instantly set to `""`.
+    - This immediately restores the normal, default dashboard view with no delays.
+    - If the user types only spaces or special characters, no search queries are executed, keeping the search process clean and lightweight.
 * **Verification**:
   - Checked that the earliest order date in `indubindu_order_search_recent` is May 1, 2026 (`2026-05-01`), and the latest is today's orders (June 1st IST), confirming correct 2-calendar-month boundary filtering.
   - `npx tsc --noEmit` completed successfully with no compilation errors.

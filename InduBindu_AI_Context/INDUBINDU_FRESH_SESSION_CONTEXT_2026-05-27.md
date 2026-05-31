@@ -967,3 +967,18 @@ The live system should be:
 * **Verification**:
   - `cd web-admin && npm run lint` passed.
   - `cd web-admin && npx tsc --noEmit` passed.
+
+## 41. Fix Vercel ignoreCommand Deployment Error & Deploy Latency Optimizations (Added 2026-05-31)
+* **Bug Observed**:
+  - The web admin dashboard was not receiving the latest updates, causing blank order views or slower load times on production. Vercel deployments had been failing silently with a `● Error` status (having a duration of only 3–5 seconds), meaning the last successful deploy was over 6 hours ago.
+* **Root Cause**:
+  - A recent commit introduced an `ignoreCommand` (`git diff --quiet HEAD^ HEAD -- .`) inside `vercel.json` to prevent unnecessary builds. However, `.git/` was defined in `.vercelignore`.
+  - When Vercel cloned the repository and cleaned up the ignored paths, it deleted the `.git/` folder. This caused `git diff` to fail with a warning ("Not a git repository") and exit with code `129`. Vercel treats any exit code other than `0` or `1` as a script execution error and halts/fails the build immediately.
+* **Fix**:
+  - Removed `.git/` from the root `.vercelignore` file so that git repository metadata is kept in the build container for Git-connected deployments.
+  - Refactored the `ignoreCommand` in `web-admin/vercel.json` to safely check for `.git` directory presence before executing `git diff`:
+    `"ignoreCommand": "[ -d ../.git ] && git diff --quiet HEAD^ HEAD -- . || exit 1"`
+    This guarantees that if `.git` is absent (such as during manual CLI deployments), the command exits with `1` (triggers the build) rather than crashing the builder.
+* **Verification**:
+  - Pushed the changes to GitHub and confirmed that the automatic production deployment successfully passed the build phase and status is `● Ready` at https://web-admin-ef9on7a0m-yashmahawas-projects.vercel.app.
+  - Verified that dashboard pages load properly and contain all the latest optimizations.

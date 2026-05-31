@@ -1079,3 +1079,18 @@ The live system should be:
 * **Verification**:
   - `cd /home/yash/InduBindu_webadmin_actual/web-admin && npm run build` passed successfully after this pass.
 
+## 47. Rolling 60-Day Fast Order Search (Added 2026-06-01)
+* **Problem**:
+  - Orders search still felt slow and sometimes showed stale `Unable to load orders` errors because typing could trigger multiple overlapping requests, and broad searches scanned large normalized order/item tables.
+* **Fix**:
+  - Added `indubindu_order_search_recent`, a compact rolling search table for the latest 60 days only.
+  - Added indexes for exact order/Shopify/phone lookup, status/date filtering, and trigram text search over compact order and item search text.
+  - Added RPCs `indubindu_refresh_order_search_recent()` and `indubindu_upsert_order_search_recent()` so the index can be backfilled and refreshed by changed order IDs.
+  - Backfilled the live Supabase project immediately after migration; it indexed 3,752 recent orders from `2026-04-02` through `2026-05-31`.
+  - `syncShopifyPreviewPayloadToNormalized()`, `updateOrderInDb()`, and `updateItemInDb()` now refresh affected recent search rows after writes.
+  - `/api/orders` supports `searchLane=recent` and `searchLane=older`. The older lane explicitly excludes records covered by the 60-day fast table.
+  - Frontend order search is now explicit: users type, then press `Enter` or click `Search`; typing no longer fires search requests.
+  - The frontend starts recent and older searches as separate lanes, shows whichever lane returns first, appends later results, and cancels/stale-guards old requests so stale failures do not overwrite current results.
+* **Verification**:
+  - Live Supabase direct checks after backfill: recent text/product search returned in about `199-205ms`; exact order-number search on the direct indexed table returned successfully.
+  - `cd /home/yash/InduBindu_webadmin_actual/web-admin && npm run build` passed.

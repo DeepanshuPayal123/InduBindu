@@ -906,4 +906,20 @@ The live system should be:
   - Added an `updateDashboardCacheWithItem` helper that intercepts item patches and updates the corresponding order's items array inside the cached payload.
   - Tapping "Confirm Order" or "Cancel Order" on the individual order page now updates both the DB and the local dashboard cache instantly. When returning to the dashboard, Next.js reads the updated cache immediately, making the status transitions and inventory check movements snappier, instant, and fully synchronized.
 
-
+## 37. Worker Profile Fast Path, Global Refresh Signals, and Live Wage Ledger Fixes (Added 2026-05-31)
+* **Context Handling Note**:
+  - Do **not** read `jules-solns-part2.md` in full during future sessions. It is intentionally large and should only be searched with targeted `rg` queries if absolutely necessary.
+  - This context file must be kept current after stability, latency, sync, APK, or DB changes.
+* **Worker Wages/Profile Latency Fix**:
+  - The worker detail page opened from **Wages** now uses the dedicated `/api/workers/[workerId]` response as the source of truth instead of fetching the entire dashboard, all users, and all wage rates again in the browser.
+  - `/api/workers/[workerId]` now returns `workerEvents` directly from `indubindu_worker_wage_events`, including `item_id`, `order_id`, `order_number`, `stage`, `earnings`, and completion time, so the profile page can render completed item history from the rolling wage ledger.
+  - Added live DB indexes:
+    - `indubindu_worker_wage_events_worker_completed_idx` on `(worker_id, completed_at desc)`.
+    - `indubindu_order_items_assigned_worker_active_idx` for active assigned item lookups.
+    - `indubindu_order_items_assigned_worker_expr_idx` on `(raw->>'assignedWorkerId')`, which reduced the assigned-items portion of a route-equivalent production timing check from about **6339ms** to about **514ms**.
+  - Fixed the worker API rolling-window date calculation to use local `YYYY-MM-DD` formatting instead of `toISOString().slice(0, 10)`, avoiding India-time date drift that can make today/yesterday wage rows appear missing.
+* **Earlier Same-Day Stability Fixes To Preserve**:
+  - Added `20260531143000_fix_worker_wage_refresh_empty_arrays.sql` to prevent Supabase `DELETE requires a WHERE clause` failures when wage refresh receives empty ID arrays.
+  - Added `20260531150000_dashboard_refresh_signals.sql` and dashboard subscription/polling support so refresh signals are global for all active manager/admin sessions instead of only one browser tab.
+  - Android worker cancellation UI was implemented as in-app interface feedback, not push notifications.
+  - A standalone `arm64-v8a` APK was built and sent via KDE Connect after the Android cancellation/wage changes.

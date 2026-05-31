@@ -937,3 +937,33 @@ The live system should be:
 * **Verification**:
   - Live Supabase check showed Soham has two wage events: order `900148900` on `2026-05-31` and shipped order `900148909` on `2026-05-26`.
   - `cd app && npx tsc --noEmit` passed after the mobile changes.
+
+## 39. Web Worker Wage Profile Latency Patch (Added 2026-05-31)
+* **Bug Observed**:
+  - Opening a worker from the web **Wages** section could still feel slow even after the wage ledger was introduced.
+  - Remaining causes were front-end and server-side overhead:
+    - The worker detail route loaded the heavy `xlsx` export library during initial page render, even when the user only wanted to view the worker profile.
+    - `/api/workers/[workerId]` still performed independent Supabase reads mostly in sequence, stacking network round-trip latency.
+* **Fix**:
+  - Removed the top-level `xlsx` import from `/dashboard/workers/[workerId]`; the page now dynamically imports `xlsx` only when **Export Wages** is clicked.
+  - Updated `/api/workers/[workerId]` to fetch the worker row, daily wage rows, active assigned items, and wage events in parallel.
+  - Completed item rows and parent order rows are also fetched in parallel after the ledger item/order IDs are known.
+  - Reduced the parent order select to only the columns used by the profile (`id`, `order_number`, `customer_name`, `created_at`) instead of `select('*')`.
+* **Verification**:
+  - Live Supabase timing for Soham's worker profile data path was about **400-530ms** on repeated local checks after the parallel query patch.
+  - `cd web-admin && npm run lint` passed.
+  - `cd web-admin && npx tsc --noEmit` passed.
+
+## 40. Await Dashboard Refresh Signals for Order Mutations (Added 2026-05-31)
+* **Bug Observed**:
+  - Confirming or cancelling an order from the individual order details page could update the database but fail to refresh the dashboard for other admin/manager sessions.
+  - The same risk applied to other `/api/orders/[orderId]` mutations such as comments, shipment actions, delivery, and restore.
+* **Root Cause**:
+  - `updateOrderInDb()` used the fire-and-forget `queueDashboardRefresh()` helper after successful order mutations.
+  - In a serverless/Next API request, background work can be dropped once the response is returned, so the shared `indubindu_dashboard_refresh_signals` row was not guaranteed to be bumped.
+* **Fix**:
+  - Replaced the queued refresh call inside `updateOrderInDb()` with `await broadcastRefreshSignal()` before returning success.
+  - This makes the order mutation response wait for the shared refresh signal to be written, so all active dashboards can detect the version change and refetch.
+* **Verification**:
+  - `cd web-admin && npm run lint` passed.
+  - `cd web-admin && npx tsc --noEmit` passed.

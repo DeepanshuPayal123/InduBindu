@@ -1109,3 +1109,18 @@ The live system should be:
   - Live Supabase recent index refreshed to `1,941` rows for the current+previous IST calendar-month window.
   - Partial order search `90014922`, partial customer search `shuc`, and SKU-like search `ks` returned recent results with real `order_value` and `total_items`.
   - `cd /home/yash/InduBindu_webadmin_actual/web-admin && npm run build` passed.
+
+## 49. Backfill Search Values & Automatic Webhook Calendar Rollover (Added 2026-06-01)
+* **Bug Fix (0 Price & 0 Items)**:
+  - Backfilled all 1,941 rows in `public.indubindu_order_search_recent` with the correct `order_value` and `total_items` directly from the main `indubindu_orders` table via a high-performance PostgreSQL `UPDATE` query. 
+  - Verified that all historical fast search entries are now populated with correct values instead of `Rs 0` and `0 items`.
+* **Automatic Webhook & Calendar Rollover Refactoring**:
+  - Refactored `refreshRecentOrderSearchIndex()` in `/home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/normalizedDb.ts` to perform a fast-pruning query (`DELETE FROM public.indubindu_order_search_recent WHERE created_at < cutoff`) before running target updates.
+  - This guarantees that:
+    - On every new order event or Shopify webhook sync, the search table automatically and instantly cleans up any older months as soon as a new month starts.
+    - All recent orders (within the 2-calendar-month IST window, including today's latest orders) remain synchronized in the fast search table.
+    - Since `order_value` and `total_items` are stored as integers/numeric values, they consume negligible extra database storage while keeping search loads highly optimized.
+* **Verification**:
+  - Checked that the earliest order date in `indubindu_order_search_recent` is May 1, 2026 (`2026-05-01`), and the latest is today's orders (June 1st IST), confirming correct 2-calendar-month boundary filtering.
+  - `npx tsc --noEmit` completed successfully with no compilation errors.
+

@@ -896,3 +896,14 @@ The live system should be:
 * **Database Bulk Migration Script**:
   - Created a standalone bulk migration script in `scripts/migrate-qc-db.js` using Supabase environment variables to clean up duplicates and restore wages historically.
 
+## 36. Instant Dashboard Cache Refresh on Individual Order Mutations (Added 2026-05-31)
+* **Earlier Behavior**:
+  - Confirming or cancelling an order on the individual order details page (`/dashboard/orders/[orderId]`) successfully modified the database, but it did not update the global dashboard cache (`indubindu:web-admin:dashboard-cache` in `localStorage`).
+  - When the user navigated back to the dashboard page, Next.js loaded the stale cached data from `localStorage` first, displaying the order still in its old stage (e.g. "Pending Confirmation").
+  - The dashboard then initiated a slow network refetch (`/api/dashboard`) to get the updated status, causing a significant delay (caching lag) before the order actually updated and moved to inventory check/manufacturing on the UI.
+* **New Behavior**:
+  - Added a dynamic `updateDashboardCache` helper on the individual order details page that intercepts successful API updates and patches the `localStorage` dashboard cache (`allOrders`, `codPendingOrders`, `prepaidPendingOrders`, and `stats`) in place.
+  - Added an `updateDashboardCacheWithItem` helper that intercepts item patches and updates the corresponding order's items array inside the cached payload.
+  - Tapping "Confirm Order" or "Cancel Order" on the individual order page now updates both the DB and the local dashboard cache instantly. When returning to the dashboard, Next.js reads the updated cache immediately, making the status transitions and inventory check movements snappier, instant, and fully synchronized.
+
+

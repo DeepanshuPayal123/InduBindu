@@ -923,3 +923,17 @@ The live system should be:
   - Added `20260531150000_dashboard_refresh_signals.sql` and dashboard subscription/polling support so refresh signals are global for all active manager/admin sessions instead of only one browser tab.
   - Android worker cancellation UI was implemented as in-app interface feedback, not push notifications.
   - A standalone `arm64-v8a` APK was built and sent via KDE Connect after the Android cancellation/wage changes.
+
+## 38. Mobile Worker Month History Uses Wage Ledger (Added 2026-05-31)
+* **Bug Observed**:
+  - Worker **Soham** (`id=12`) had 2 production wage events in Supabase for May 2026, but the Android app showed only 1 item for this month.
+  - Root cause: the app optimized its local Shopify DB hydration to load only active manufacturing queue rows. The old `/items?completedBy=<workerId>` path then counted completed history from that active queue cache, so shipped/cancelled historical items could disappear from the mobile worker month view even though the web wage ledger showed them.
+* **Fix**:
+  - Android mock backend now answers `/items?completedBy=<workerId>` directly from `indubindu_worker_wage_events`, then fetches the related `indubindu_order_items` / `indubindu_orders` rows by ID.
+  - Completed worker history in the app now uses the same durable wage-ledger source as the web worker profile, so shipped or cancelled items remain visible in Today/Week/Month performance views.
+  - Ledger `earnings` are attached to the returned mobile item payload so the app does not recalculate old wages with newer rates.
+  - Cancellation notices are still fetched from `indubindu_worker_cancellation_notices` and shown as a first-time in-app popup when the worker opens/returns to the queue. The app avoids double-counting cancellation compensation when the same item already exists in the ledger-backed completed list.
+  - The app now reconciles the persisted worker profile with `/workers` on queue refresh by stable ID first, then phone/email fallback. This fixes stale local worker identity after edits such as changing Soham's email in web admin.
+* **Verification**:
+  - Live Supabase check showed Soham has two wage events: order `900148900` on `2026-05-31` and shipped order `900148909` on `2026-05-26`.
+  - `cd app && npx tsc --noEmit` passed after the mobile changes.

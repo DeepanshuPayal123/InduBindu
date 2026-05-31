@@ -982,3 +982,33 @@ The live system should be:
 * **Verification**:
   - Pushed the changes to GitHub and confirmed that the automatic production deployment successfully passed the build phase and status is `● Ready` at https://web-admin-ef9on7a0m-yashmahawas-projects.vercel.app.
   - Verified that dashboard pages load properly and contain all the latest optimizations.
+
+## 42. Fix Latency on Order Details and Worker Wages Profile, Capping Search Sizes, and F5 Broadcast Sync (Added 2026-05-31)
+* **Order details page fallback latency**:
+  - Bug: Navigating to the individual order details page (`/dashboard/orders/[orderId]`) could take 3-5 seconds to load items, displaying 0 items in the meantime.
+  - Root Cause: If the user navigated via a raw Shopify ID (pure digits e.g. `7186249449663`) or an order number with `#` prefix (e.g. `#900149205`), the database query in `getOrderDetailsFromDb(orderId)` returned `null` because it only checked the database UUID or non-prefixed order numbers. This triggered a slow fallback fetch from Shopify (`fetchShopifyPreviewPayload` / `loadState`) that took 3-5 seconds. In addition, the dashboard list cached the order row on navigation *without* its items list, meaning the client immediately loaded the cached order with 0 items.
+  - Fix: Refactored `getOrderDetailsFromDb` and `updateOrderInDb` in `normalizedDb.ts` to normalize the input identifier `orderId` robustly (stripping `#` or `O-` prefixes) and querying `id`, `dbId`, `shopify_order_id`, and `order_number` in a single `.or()` query. This ensures all formats of order ID instantly match the database record, avoiding the slow Shopify fetch fallback.
+* **Worker details page load latency**:
+  - Bug: Worker details pages (under Wages section) took 3-4 seconds to load from scratch.
+  - Root Cause: Unlike order details, the worker details page had no client-side caching, forcing a full network request to `/api/workers/[workerId]` on every load.
+  - Fix: Implemented client-side caching in `app/dashboard/workers/[workerId]/page.tsx` under `indubindu:web-admin:worker-cache:${workerId}`. Added `openWorkerDetails` in `app/dashboard/page.tsx` that pre-populates this cache with basic worker metadata from the list view (name, role, employee/bank ID, active assignment) upon link clicks. The details page now loads instantly in < 100ms from the cache, while silently fetching/refreshing graph data and completed event history in the background.
+* **GoTrueClient instance warnings**:
+  - Bug: Console warnings "Multiple GoTrueClient instances detected in the same browser context" and invalid websocket domain rejects.
+  - Root Cause: Re-instantiating the Supabase client inside the page subscription `useEffect` on every update created multiple active `GoTrueClient` instances.
+  - Fix: Declared a module-scoped `globalSupabaseClient` in `app/dashboard/page.tsx` to cache and reuse the Supabase client instance across hook cycles.
+* **Snappy Search & PostgREST URL Length limit**:
+  - Bug: Generic searches could be extremely slow or fail with Vercel/Supabase errors. Search inputs could also flash "unable to load" error banners before showing search results due to request race conditions during typing.
+  - Root Cause: Generic queries matched hundreds of items, and passing all matching order IDs inside a PostgREST `.or(...)` filter generated extremely long URL strings that exceeded HTTP URI limits. In addition, every single keystroke fired a new network request immediately without a debounce, creating intermediate request crashes.
+  - Fix: Capped the `matchingOrderIds` subquery list to 100 entries (`slice(0, 100)`) in `listOrdersPageFromDb`. Implemented a 400ms client-side search debounce via `searchDraft` and `search` states in `app/dashboard/page.tsx` for the main Orders and Shipment tabs. This stops parallel request spam and resolves the intermediate 500 error banners.
+* **Dashboard Mount/Reload Sync and Broadcast**:
+  - Requirement: Opening the page or refreshing (reload/F5) should trigger a dashboard update/sync for everyone.
+  - Fix: Updated the mount `useEffect` in `app/dashboard/page.tsx` to run a force-sync load on initial load / page refresh. In `app/api/dashboard/route.ts`, when `syncRequested` is true, after updating database rows, we call `await broadcastRefreshSignal()` to broadcast a refresh version bump to all other open dashboard channels, keeping all active browser windows synchronized without duplicate Shopify queries.
+* **Simplified Shipment Export**:
+  - Bug: Shipment XLSX export contained extra columns (`Ready Items`, `Total Items`) that were unnecessary.
+  - Fix: Restricted the columns inside the `exportToXlsx` mapping in `app/dashboard/page.tsx` to only return exactly two columns: `Status` (Complete or Partial) and `Order Number`.
+* **Clean Grouped Worker Wages Export**:
+  - Bug: Worker details Excel export exposed sensitive profile data (role, phone, email, employee ID, bank ID) and returned non-numeric formatted money strings (e.g. `Rs 150`), making calculations difficult.
+  - Fix: Rewrote `exportWorkerReport` in `app/dashboard/workers/[workerId]/page.tsx` to completely remove the `Summary` sheet. Added an `Order Earnings` sheet that aggregates total earnings grouped by order number, alongside the `Daily` and `Details` sheets. All earnings columns now output raw numeric values for easy spreadsheet calculations.
+* **Verification**:
+  - Next.js local build compile and typechecking successfully pass.
+

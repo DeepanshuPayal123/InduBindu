@@ -1094,3 +1094,18 @@ The live system should be:
 * **Verification**:
   - Live Supabase direct checks after backfill: recent text/product search returned in about `199-205ms`; exact order-number search on the direct indexed table returned successfully.
   - `cd /home/yash/InduBindu_webadmin_actual/web-admin && npm run build` passed.
+
+## 48. Calendar-Month Recent Search Refinement (Added 2026-06-01)
+* **Fixes**:
+  - The recent search window is now calendar-aware for `Asia/Kolkata`: current calendar month plus previous calendar month.
+  - On `2026-06-01` IST, the live fast-search cutoff became `2026-05-01 00:00 IST` (`2026-04-30T18:30:00Z`), not a raw 60-day UTC cutoff.
+  - Added Vercel cron maintenance at `/api/orders/search-maintenance` to refresh/prune the recent search table daily and again on the first day of each month.
+  - Recent search rows now store `order_value`, `total_items`, and `customer_phone`, so fast-lane search results no longer show `Rs 0` or `0` items.
+  - Partial numeric search now supports order-number prefixes, long Shopify ID prefixes, and phone digit fragments.
+  - Frontend search state is kept in the dashboard URL as `q`, so switching between Orders/Shipment/Wages/Manufacturing and using browser Back does not silently reset the committed order search.
+  - COD/Prepaid/All category switches keep the same committed search and use category-specific cached results instead of cancelling useful older-lane searches.
+  - Empty state now waits for both recent and older searches to finish, then shows `No orders found.` instead of surfacing `Unable to load orders` for no-match searches.
+* **Verification**:
+  - Live Supabase recent index refreshed to `1,941` rows for the current+previous IST calendar-month window.
+  - Partial order search `90014922`, partial customer search `shuc`, and SKU-like search `ks` returned recent results with real `order_value` and `total_items`.
+  - `cd /home/yash/InduBindu_webadmin_actual/web-admin && npm run build` passed.

@@ -1172,5 +1172,22 @@ The live system should be:
   - **Bug**: A QC worker scanning a garment in `readyForQc` moved the item to `inQualityCheck`. Tapping back in the app caused the garment to completely vanish from their queue even though it remained in quality check on the web admin dashboard.
   - **Fix**: Updated `ROLE_STAGES` inside `WorkerDashboard.tsx` to include `inQualityCheck` alongside `readyForQc` for the QC role. This keeps the item in the worker's active queue while the check is in progress, preventing items from vanishing.
 
+## 52. Dangerous Fallback Removal, Numeric SKU Demotion, and PDF Print Spacing (Added 2026-06-02)
 
+### Mobile App Dangerous Fallback Removal
+* **Earlier Behavior**: In `resolveSupabaseItemRow` (`mockBackend.ts`), if no exact match was found, the matcher returned `candidateRows[0] || null`. This fell back to the first item of the order (Item 1), even when a worker completed a completely different item (Item 2). This caused the actual item to remain stuck in its old stage (e.g. `inCutting` / `readyForCutting`), reverting the app status on pull-to-refresh (creating a loop for Rishi's order `900149107`), while silently corrupting and overwriting Item 1 with Item 2's metadata in the database.
+* **New Behavior**:
+  - Completely removed the `candidateRows[0]` fallback; it now strictly returns `matched || null;`. If the match fails, the update fails cleanly with an explicit error alert, protecting database row integrity and eliminating queue loops.
 
+### Robust Alphanumeric SKU Recovery
+* **Earlier Behavior**: Shopify orders sometimes fetched purely numeric variant or inventory IDs instead of clean alphanumeric SKUs (e.g., displaying `7183680995519` instead of `KS60F2540D` in the web and app).
+* **New Behavior**:
+  - Patched `mapDbItem` inside `normalizedDb.ts` to identify purely numeric strings (`/^\d+$/`) under `sku` or `product_code`.
+  - Automatically demotes these numeric IDs and prioritizes clean alphanumeric SKU matches found in `parentSku`, `raw.displaySku`, `raw.childSku`, or extracted via high-accuracy regex catalog extraction from the bilingual product name title, restoring clean alphanumeric SKUs.
+
+### Dynamic PDF Print Layout Spacing
+* **Earlier Behavior**: PDF print labels suffered from overlapping texts. Long wrapped product titles bled directly into subsequent lines (`Order`, `SKU`, `Size`, `Qty`) and barcode boundaries.
+* **New Behavior**:
+  - Restricts the printed title length to a maximum lines budget (`maxLines` = 1 in Barcode mode, 2 in QR mode) and appends a clean trailing `...` ellipsis if truncated.
+  - Dynamically calculates the Y-axis offset shift caused by wrapped title lines: `const lineShift = (displayLines.length - 1) * 3.5;`.
+  - Shifts all subsequent layout rows (`Order/SKU/Size`, `Qty/Status`, `customSize`, `productionLine`, and `imageY`) downward by `lineShift` to guarantee zero visual collisions.

@@ -1237,6 +1237,8 @@ The live system should be:
 * Web: `58cc263` — wage ledger `completedBy`, ambiguous item guard.
 * App: `411f635` → `e06681a` — month earnings UI, merged cancellations, no productivity row.
 * Follow-up: `c65f047` — timeline queue-stage display, `5635a71` — cancellation notice images.
+* Wages Rates & Rebuilds: `b6cd4aa` — normalized categories, auto-rebuild cancellation notices.
+* Scan Performance Optimization: `9fde96c` — unified lookup service (`/api/lookup`), synchronous camera ref-lock.
 
 ## 54. Wages Rate Standardization & Cancellation Compensation Rebuild (Added 2026-06-02)
 
@@ -1260,4 +1262,22 @@ The live system should be:
   - Running this rebuild recalculates all worker cancellation compensations historically. Checked and verified that the cancellation notice for item `MI-SH-7186797461695-16154297434303-1` (SKU `KS04U2862D`) now correctly reflects ₹60 instead of ₹10.
 * **Source Control SQL Tracking**:
   - Stored the updated database function definition in the new migration file [20260602174500_update_rebuild_worker_wages_notices.sql](file:///home/yash/InduBindu_webadmin_actual/web-admin/supabase/migrations/20260602174500_update_rebuild_worker_wages_notices.sql).
+
+## 55. Unified Lookup Service & Synchronous Scanner Locking (Added 2026-06-02)
+
+### Unified Backend Lookup API (`/api/lookup`)
+* **Earlier Behavior**: 
+  - The mobile scanner had to perform up to 170+ sequential network queries on the client side per scan to resolve URL path parts, query parameters, case-insensitive versions, and suffix-stripped candidates. This created severe screen freezes, high network overhead, and timeouts on standard devices.
+* **New Behavior**:
+  - Implemented the Next.js API route `/api/lookup` at [route.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/app/api/lookup/route.ts) that extracts all token permutations and queries the database (`indubindu_order_items` and `indubindu_orders`) in a single server-side step.
+  - Implemented the corresponding `/lookup` interceptor in the mobile local mock adapter `handleGet` inside [mockBackend.ts](file:///home/yash/InduBindu_webadmin_actual/app/src/mock/mockBackend.ts) to keep local tests aligned with the production endpoints.
+  - Simplified the scanner logic in [ScannerScreen.tsx](file:///home/yash/InduBindu_webadmin_actual/app/src/features/manufacturing/screens/ScannerScreen.tsx) to execute exactly **one API call** to `/lookup`, making barcode lookups instant and robust.
+
+### Synchronous Scanner Locking
+* **Earlier Behavior**:
+  - Relying on React state `setScanned(true)` allowed the camera to trigger duplicate scanning events in rapid succession within milliseconds before the next render cycle could lock the viewfinder.
+* **New Behavior**:
+  - Integrated a synchronous React `useRef(false)` gate (`scanningRef`) inside [ScannerScreen.tsx](file:///home/yash/InduBindu_webadmin_actual/app/src/features/manufacturing/screens/ScannerScreen.tsx) to block any duplicate camera frames synchronously.
+  - Reset `scanningRef.current` back to `false` when alerts or notices are closed or when lookups fail.
+
 

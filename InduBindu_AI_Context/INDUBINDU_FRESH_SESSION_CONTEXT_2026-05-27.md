@@ -1191,3 +1191,49 @@ The live system should be:
   - Restricts the printed title length to a maximum lines budget (`maxLines` = 1 in Barcode mode, 2 in QR mode) and appends a clean trailing `...` ellipsis if truncated.
   - Dynamically calculates the Y-axis offset shift caused by wrapped title lines: `const lineShift = (displayLines.length - 1) * 3.5;`.
   - Shifts all subsequent layout rows (`Order/SKU/Size`, `Qty/Status`, `customSize`, `productionLine`, and `imageY`) downward by `lineShift` to guarantee zero visual collisions.
+
+## 53. Worker Earnings Ledger Fix, UI Restore, Cancellation Images, and Queue-Stage Timeline Display (Added 2026-06-02)
+
+### Mobile Earnings Showing ₹0 (Remote API Regression)
+* **Bug**: After routing the Android app through the live Vercel API (`EXPO_PUBLIC_API_URL`), the Earnings tab showed **₹0 / ₹0** and empty completed history even though `indubindu_worker_wage_events` had real rows in Supabase.
+* **Root Cause**: `/api/items?completedBy=<workerId>` in `web-admin/src/lib/server/normalizedDb.ts` (`listItemsFromDb`) only scanned the latest ~200 `indubindu_order_items` rows and filtered by `stageTimeline.completedAt`. Shipped/cancelled ledger items were usually missing from that slice. The app's local `mockBackend.ts` already used the wage ledger, but production builds use the remote API path.
+* **Fix**:
+  - Added `fetchCompletedItemsForWorkerFromLedger()` in `normalizedDb.ts` and made `listItemsFromDb` call it when `completedBy` is set (no `stage` / `assignedTo` / `barcode` filters).
+  - Returns items with `ledgerEarnings`, `ledgerWorkDate`, and a synthetic timeline completion row when needed.
+  - Worker profile API (`/api/workers/[workerId]`) also exposes `earningsPrevMonth`, `completedMonth`, `completedPrevMonth`, and `productivityScore` for summary cards.
+
+### Worker Dashboard Earnings UI (Restored After Antigravity Regression)
+* **Restored**:
+  - Dynamic IST month labels on summary cards and period chips (**JUNE**, **MAY**, etc.), not hardcoded `THIS MONTH`.
+  - Previous calendar month period with earnings and completed-item counts.
+  - Earnings summary uses **max(worker profile API, ledger-backed list)** so totals stay correct.
+* **Removed**: Productivity **X%** row and renamed insights tab from "Earnings & Productivity" to **"Earnings"** only.
+* **Cancelled orders in list**:
+  - Removed separate **"Cancelled (Compensated)"** section.
+  - Cancellation notices merge into the same paginated completed list as normal rows, sorted by date, with red **CANCELLED** badge (same card layout as completed items).
+
+### Cancelled Order Missing Image in App
+* **Bug**: Merged cancellation rows always showed **"No image"** because `indubindu_worker_cancellation_notices` only stores `item_id`, `order_number`, and `product_name` — not `image_url`.
+* **Fix**:
+  - `fetchWorkerCancellationNotices()` in `app/src/mock/mockBackend.ts` now batch-loads matching `indubindu_order_items` by `item_id` and attaches `productImage`, `sku`, and `size` to each notice.
+  - `WorkerDashboard.tsx` renders the product thumbnail from `notice.productImage` when present.
+
+### Web Showing Worker Name on "Ready For Cutting" in Status History
+* **Bug**: Product Status History on the web dashboard showed a worker name (often a manager) on **readyForCutting** and other `readyFor*` queue stages.
+* **Root Cause**:
+  - Legacy `pushStageTimeline()` in `web-admin/src/lib/server/operations.ts` copied `assignedWorkerId` / `assignedWorkerName` onto every new timeline entry, including queue stages.
+  - Order confirm / inventory routing sometimes left a manager id on the item while pushing `readyForCutting`, so history displayed that name even though queue stages are unassigned in `mapDbItem`.
+  - `normalizedDb.ts` already writes `workerId` only for `in*` stages on new transitions, but old timeline JSON in Supabase still had polluted entries.
+* **Fix**:
+  - `pushStageTimeline()` and transition timeline pushes in `operations.ts` no longer attach worker fields to `readyFor*` stages.
+  - Added `web-admin/src/lib/shared/timelineDisplay.ts` with `shouldShowTimelineWorker()` and `formatTimelineActorLabel()` — queue stages show **"—"** instead of a worker name.
+  - Applied in `app/dashboard/page.tsx` (manufacturing item history) and `app/dashboard/orders/[orderId]/page.tsx` (`mapTimelineRows`).
+
+### Item Matching Hardening (Preserved From Same Session)
+* `listItemsFromDb` / `updateItemInDb`: wage-ledger `completedBy` path; ambiguous multi-row id lookup throws instead of picking `uniqueRows[0]`.
+* `resolveSupabaseItemRow` (app + web): token/id/barcode match before SKU fallback; removed `candidateRows[0]` fallback in app.
+
+### Git Commits (2026-06-02 Session)
+* Web: `58cc263` — wage ledger `completedBy`, ambiguous item guard.
+* App: `411f635` → `e06681a` — month earnings UI, merged cancellations, no productivity row.
+* Follow-up expected: cancellation notice images + web timeline queue-stage display.

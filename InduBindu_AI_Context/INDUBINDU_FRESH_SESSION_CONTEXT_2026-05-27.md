@@ -1131,3 +1131,46 @@ The live system should be:
   - Checked that the earliest order date in `indubindu_order_search_recent` is May 1, 2026 (`2026-05-01`), and the latest is today's orders (June 1st IST), confirming correct 2-calendar-month boundary filtering.
   - `npx tsc --noEmit` completed successfully with no compilation errors.
 
+## 50. Fallback Item Matching Fixes & Order 900149020 Database Repair (Added 2026-06-02)
+
+### Fallback Item Matching Logic Restructured
+* **Earlier Behavior**: 
+  - When matching items by SKU and size during transitions, if the input payload lacked specific SKU or size fields, the matcher logic fell back to candidate row properties (`raw.parentSku || raw.displaySku || raw.childSku` and `raw.size || row.size`).
+  - Because of this leak, candidate row values became identical to the matching properties (e.g., matching itself), resulting in matches on the first item in the order (Item 1) even when trying to match and transition completely different items. This caused scanning item `KS60A2179D` (Item 2 of order `900149020`) to auto-assign and transition Item 1 (`Aina Fiza Set`) without scans.
+  - Additionally, including `row.order_id` in the exact matching token pools (`rowTokens`) caused scans of order tokens to accidentally match and transition sibling items.
+* **New Behavior**:
+  - **Match Logic Hardened**: Modified fallback match logic in both the Next.js server-side DB handler (`web-admin/src/lib/server/normalizedDb.ts` - `updateItemInDb`) and the React Native mock backend helper (`app/src/mock/mockBackend.ts` - `resolveSupabaseItemRow`).
+  - **No Leakage**: Stripped all candidate row property fallbacks from `sourceSku` and `sourceSize` variables. The matcher now strictly evaluates the actual parameters sent by the scanner payload (`source`).
+  - **Order Token Segregation**: Removed `row.order_id` and order lookup identifiers from candidate item matching tokens so order scans never match sibling items.
+
+### Database Recovery & Order Item Repair
+* **Observation**:
+  - Item 1 (`MI-SH-7178216734911-16139109073087-1`)'s database columns were corrupted: its raw metadata was completely overwritten with Item 2's information (SKU `KS60A2179D`, barcode, and name), while its SQL column `workflow_status` was set to `inCutting` and assigned to Soham.
+* **Fix**:
+  - Created and executed a database repair script (`web-admin/scratch/repair_900149020_db.mjs`) to query the correct original order items structure from the parent `indubindu_orders` table.
+  - Extracted correct, original metadata for Item 1 and successfully updated its database row.
+  - Reverted Item 1 back to `readyForCutting` stage with its proper clean raw history, and restored its correct SKU `KS01J2960D`.
+* **Verification**:
+  - Direct database queries confirmed both items are restored and consistent. Next.js production builds completed successfully.
+
+## 51. Codex Mobile Bug Fixes (Added 2026-06-02)
+
+### Mobile App Core Correctness and Navigation Fixes
+* **Back Button & Close Scanner Navigation Fix**:
+  - **Bug**: In the Android app, tapping the back button on the scanner screen or closing it did not work reliably, sometimes raising unhandled errors or locking the scanner interface.
+  - **Fix**: Added a safe `closeScanner` helper inside `ScannerScreen.tsx` that verifies `navigation.canGoBack()` first before executing `navigation.goBack()`, falling back cleanly to `navigation.replace('DashboardRoot')` if the navigation stack is flat. Tapping `✕` or `Go Back` now routes the user correctly and instantly without any lag or freezes.
+* **Instant Scanning Performance Optimization**:
+  - **Bug**: The Android app experienced noticeable lag (sometimes several seconds) after scanning a QR code before the garment order details appeared.
+  - **Fix**: Re-arranged candidate extraction inside `ScannerScreen.tsx` to prioritize the parsed item ID candidate (`parsedPair?.itemId` and `parsedPair?.canonicalBarcode`) and instantly query the `/orders` endpoint (`tryOrderCandidates`) first when a composite order token is scanned. This completely bypasses the slow sequential 404 lookups on raw composite QR values, making scanning lookups instant.
+* **Timeline Worker Name Resolution ("# Worker 6" Bug)**:
+  - **Bug**: Timeline logs on both the Item details screen and Order details screen were showing anonymous worker placeholders (e.g. `Worker #6` or `Worker #12`) instead of actual names when loading a completed stage event.
+  - **Fix**: Patched `mapTimelineRows` inside `ItemDetailScreen.tsx` and `getTimelineRows` inside `OrderDetailScreen.tsx` to map numeric IDs against the active assigned tailor profile (`assignedWorkerName` / `assignedWorkerId`) when local user mappings are blank, correctly displaying names (e.g. "Rishi" or "Soham") across all history segments.
+* **Product Wages Normalization**:
+  - **Bug**: Dynamic stitching wages were falling back to `__misc__` (miscellaneous) because newly configured Shopify product types (e.g. `kurta_set`, `kurtaSET`, `kurta set`) were not matching the exact database-seeded keys in `indubindu_wages_rates`.
+  - **Fix**: Implemented `canonicalWageProductType(value)` inside `mockBackend.ts` that automatically replaces spaces, hyphens, and camelCase boundaries with single underscores, stripping extraneous padding and returning a clean lowercase key. This guarantees that different lexical formats (such as `KurtaSet` or `kurtaSET`) resolve to the exact canonical rate key `kurta_set`, eliminating incorrect fallbacks.
+* **Active QC Stage Persistence**:
+  - **Bug**: A QC worker scanning a garment in `readyForQc` moved the item to `inQualityCheck`. Tapping back in the app caused the garment to completely vanish from their queue even though it remained in quality check on the web admin dashboard.
+  - **Fix**: Updated `ROLE_STAGES` inside `WorkerDashboard.tsx` to include `inQualityCheck` alongside `readyForQc` for the QC role. This keeps the item in the worker's active queue while the check is in progress, preventing items from vanishing.
+
+
+

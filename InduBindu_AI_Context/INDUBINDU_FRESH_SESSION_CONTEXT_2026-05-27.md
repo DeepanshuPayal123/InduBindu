@@ -1236,4 +1236,28 @@ The live system should be:
 ### Git Commits (2026-06-02 Session)
 * Web: `58cc263` — wage ledger `completedBy`, ambiguous item guard.
 * App: `411f635` → `e06681a` — month earnings UI, merged cancellations, no productivity row.
-* Follow-up expected: cancellation notice images + web timeline queue-stage display.
+* Follow-up: `c65f047` — timeline queue-stage display, `5635a71` — cancellation notice images.
+
+## 54. Wages Rate Standardization & Cancellation Compensation Rebuild (Added 2026-06-02)
+
+### Category Normalization Standardization
+* **Earlier Behavior**: 
+  - Mismatch between `misc` (used in some raw configurations) and `__misc__` (canonical fallback) caused duplicate inputs and configuration boxes (up to 15 boxes instead of the expected 11) on the Web Admin rates editor.
+  - The mobile app's wage engine and the web admin normalized these differently, leading to lookup misses.
+* **New Behavior**:
+  - Standardized category normalization helper functions to map both `misc` and `__misc__` to `__misc__` consistently in:
+    - [route.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/app/api/wages/route.ts) (`canonicalProductType`)
+    - [state.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/state.ts) (`normalizeWageCategoryKey`)
+    - [mockBackend.ts](file:///home/yash/InduBindu_webadmin_actual/app/src/mock/mockBackend.ts) (`canonicalWageProductType`)
+  - The Web Admin Wages Rates editor now displays exactly 11 boxes (10 canonical categories + `__misc__`) without duplicates.
+
+### Rebuilding Worker Wages & Cancellation Notices
+* **Automatic Propagation**: 
+  - Updated the Next.js `POST` handler in [route.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/app/api/wages/route.ts) to trigger the Supabase RPC `public.indubindu_rebuild_worker_wages()` upon saving rates.
+  - This ensures that rate modifications immediately propagate to worker earnings on both the web admin dashboard and the mobile app.
+* **Cancellation Notices Recalculation**:
+  - Re-defined the PostgreSQL function `public.indubindu_rebuild_worker_wages()` in the database to update `compensation_earnings` inside `public.indubindu_worker_cancellation_notices` using the correct rate lookups (`public.indubindu_wage_rate_for()`).
+  - Running this rebuild recalculates all worker cancellation compensations historically. Checked and verified that the cancellation notice for item `MI-SH-7186797461695-16154297434303-1` (SKU `KS04U2862D`) now correctly reflects ₹60 instead of ₹10.
+* **Source Control SQL Tracking**:
+  - Stored the updated database function definition in the new migration file [20260602174500_update_rebuild_worker_wages_notices.sql](file:///home/yash/InduBindu_webadmin_actual/web-admin/supabase/migrations/20260602174500_update_rebuild_worker_wages_notices.sql).
+

@@ -1280,4 +1280,26 @@ The live system should be:
   - Integrated a synchronous React `useRef(false)` gate (`scanningRef`) inside [ScannerScreen.tsx](file:///home/yash/InduBindu_webadmin_actual/app/src/features/manufacturing/screens/ScannerScreen.tsx) to block any duplicate camera frames synchronously.
   - Reset `scanningRef.current` back to `false` when alerts or notices are closed or when lookups fail.
 
+## 56. Query-Time & Client Cached Dynamic Wages Calculation (Added 2026-06-02)
+
+### Client Cached Wages Recalculation
+* **Earlier Behavior**:
+  - The mobile app relied on `(item as any).ledgerEarnings` returned from the completed items endpoint `/api/items?completedBy=...`, which fetched the static database column `event.earnings` from the `indubindu_worker_wage_events` table. This displayed stale wages if rates were updated in the manager config.
+* **New Behavior**:
+  - Updated `getMobileItemEarning` inside [WorkerDashboard.tsx](file:///home/yash/InduBindu_webadmin_actual/app/src/features/dashboard/screens/WorkerDashboard.tsx) to ignore the `ledgerEarnings` field and always compute worker earnings dynamically using the local cached rates (`getWorkerItemEarningRate(user.role, item)`).
+  - During pull-to-refresh, the local rates cache `mockWagesRates` is synced from Supabase table `indubindu_wages_rates`, ensuring instant calculation of correct wages, while maintaining in-memory caching when not refreshed.
+
+### Query-Time Server Recalculation (No Database-Stored Columns)
+* **Earlier Behavior**:
+  - The web dashboard statistics and worker details page retrieved daily, weekly, and monthly earnings from static database tables `indubindu_worker_daily_wages` and `indubindu_worker_wage_events`. Rate changes did not automatically update these views without manual database rebuilds.
+* **New Behavior**:
+  - Implemented request-time dynamic wages calculation in all Next.js backend endpoints:
+    - **Worker Details API** at [route.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/app/api/workers/%5BworkerId%5D/route.ts) fetches active rates from `indubindu_wages_rates` and aggregates completed items' daily series and monthly/weekly totals in-memory, completely bypassing the stored database columns in `indubindu_worker_daily_wages` and events.
+    - **Dashboard Metrics** inside `listDashboardMetricsFromDb` in [normalizedDb.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/normalizedDb.ts) fetches events and active rates, and computes all worker statistics in-memory.
+    - **Worker Completed Items** inside `fetchCompletedItemsForWorkerFromLedger` in [normalizedDb.ts](file:///home/yash/InduBindu_webadmin_actual/web-admin/src/lib/server/normalizedDb.ts) fetches active rates and the worker's role, and dynamically calculates `ledgerEarnings` before returning it to the client.
+
+### Git Commits (2026-06-02 Session Continued)
+* Wages Recalculation: `9129bde` — Query-time dynamic wages recalculation, client cached calculation.
+
+
 

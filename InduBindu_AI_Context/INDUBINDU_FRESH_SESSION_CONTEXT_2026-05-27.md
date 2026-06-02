@@ -1301,5 +1301,36 @@ The live system should be:
 ### Git Commits (2026-06-02 Session Continued)
 * Wages Recalculation: `9129bde` — Query-time dynamic wages recalculation, client cached calculation.
 
+## 57. ItemDetailScreen Crash Fix + Dynamic Cancellation Wages (Added 2026-06-03)
 
+### Root Cause: `mapDbItem` Missing Required Fields → App Crash
+* **Bug**: Opening any item in `ItemDetailScreen` after scanning crashed the app (or when opening from queue).
+  - Specific crash: `TypeError: Cannot read properties of undefined (reading 'toUpperCase')` on `item.priority.toUpperCase()` at line 701 of `ItemDetailScreen.tsx`.
+  - Root cause: `mapDbItem()` in `normalizedDb.ts` did not return several required `ManufacturingItem` fields: `priority`, `customer`, `handworkRequired`, `inventoryAvailable`, `customerNote`, `customerPhone`, `customerEmail`, `orderStatus`, `legacyBarcodes`.
+  - These fields are populated by `state.ts` for in-memory items but were missing in the normalized DB path (`getItemFromDb → mapDbItem → /api/items/:id`).
 
+* **Fix**:
+  - `mapDbItem` in `normalizedDb.ts` now returns all required fields with safe defaults from `raw.*`:
+    - `priority: raw.priority || 'medium'`
+    - `customer: raw.customer || raw.customerName || ''`
+    - `handworkRequired: !!(raw.handworkRequired)`
+    - `inventoryAvailable: !!(raw.inventoryAvailable)`
+    - `customerNote`, `customerPhone`, `customerEmail`, `orderStatus`, `legacyBarcodes`
+  - `getItemFromDb()` now does a parallel Supabase query on `indubindu_orders` for the parent order row, enriching the returned item with `customer_name`, `customer_phone`, and `status` from the order.
+  - `ItemDetailScreen.tsx` line 701: added belt-and-suspenders fallback `String(item.priority || 'medium').toUpperCase()` so older APKs also never crash on this field.
+
+### Dynamic Cancellation Compensation for Cancelled Orders
+* **Bug**: When a worker's wage rates were updated in the admin panel, the compensation shown in cancellation notices remained stale, showing the old value stored at the time of cancellation in `indubindu_worker_cancellation_notices.compensation_earnings`.
+* **Fix**:
+  - `fetchWorkerCancellationNotices(workerId, includeDismissed, workerRole?)` in `mockBackend.ts` accepts an optional `workerRole` parameter.
+  - When `workerRole` is provided, the compensation is recomputed dynamically using `getWorkerItemEarningRate(workerRole, { productType })` with the current cached rates, ignoring the stored DB value.
+  - `WorkerDashboard.tsx` now passes `workerRow?.role || user?.role` to both `fetchWorkerCancellationNotices` calls (popup and history tab).
+
+### Files Changed
+* `web-admin/src/lib/server/normalizedDb.ts` — `mapDbItem` new fields, `getItemFromDb` order enrichment
+* `app/src/features/manufacturing/screens/ItemDetailScreen.tsx` — defensive priority fallback
+* `app/src/mock/mockBackend.ts` — `fetchWorkerCancellationNotices` dynamic earnings
+* `app/src/features/dashboard/screens/WorkerDashboard.tsx` — pass role to notices
+
+### Git Commits (2026-06-03)
+* `674388a` — fix: prevent ItemDetailScreen crash + dynamic cancellation wages

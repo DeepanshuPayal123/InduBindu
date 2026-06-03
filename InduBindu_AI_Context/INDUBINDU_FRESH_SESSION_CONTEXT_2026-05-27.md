@@ -1389,3 +1389,46 @@ The live system should be:
 
 ### Verification
 * `cd /home/yash/InduBindu_App/app && npx tsc --noEmit --pretty false` completed successfully after the refactor.
+
+## 59. Single-Pass Stage Engine, Forward-Only Guards & Timeline Corruption Repair (Added 2026-06-03)
+
+### Reported Symptoms (client, antigravity test session)
+* Client moved ~18+ orders one-by-one in the mobile app: cutting → stitching → QC. From QC, items went **back to cutting**.
+* App started **throwing errors** on subsequent moves.
+* Status mismatch: Product Status History showed **readyForCutting** while the status tag showed **readyForStitching** (the tag/history disagreed).
+* Client had also bulk-routed ~67 orders to cutting; suspected many were corrupted.
+
+### Root Cause
+* The production worker write path is `updateItemInDb()` in `web-admin/src/lib/server/normalizedDb.ts` (the app is remote-only; `mockBackend.ts` is dev-only). It had **three independent logic blocks** (workflow move, inventory-decision, QC) that each **rebuilt `rawPatch.stageTimeline` from the ORIGINAL row** (`currentRaw.stageTimeline`) rather than from the running result. Consequences:
+  - Later blocks overwrote earlier blocks' history → lost/duplicated entries and the `workflow_status` **column** drifting out of sync with `raw.stageTimeline` (tag vs history mismatch).
+  - The **inventory-decision block had no forward-only DAG guard** and unconditionally forced `workflow_status` to `readyForCutting`/`readyForQc`. An inventory/QR re-decision on an item already in QC silently **rewound it to cutting**.
+  - The DAG validator read `raw.currentStage` first; once that field went stale, legit forward moves were rejected as `Invalid transition` (the "throwing errors").
+  - **Worker stamped on a queue stage:** the bulk-route RPC wrote `workerId` onto the `readyForCutting` timeline entry. `readyForCutting` (and every `ready*`/terminal stage) is a **waiting/queue** state with no active worker — only `in*` stages have a worker. This produced the "initial readyForCutting shows worker #20 / #6" artifact on ~361 of 413 active items.
+
+### Fix (web — the engine that runs in production)
+* Rebuilt `updateItemInDb` around a **single-pass accumulator**:
+  - `pendingStage` + `pendingTimeline` are seeded **once** from the row. A shared `advanceStage()` helper mutates that pending state (completes the prior open `in*` entry, de-dupes, appends). All three blocks now call it, so later blocks build on earlier ones.
+  - `workflow_status`, `raw.currentStage`, `raw.workflowStatus`, `raw.stageTimeline` are all written **once** at the end from the same final state — they can no longer diverge.
+  - **Forward-only guards everywhere:** `advanceStage` enforces the DAG; the inventory-decision block refuses to route an item already past the cutting/QC decision point (`INVENTORY_ROUTABLE_STAGES`); QC is gated to `readyForQc`/`inQualityCheck`. Non-managers get a clear error instead of silent corruption.
+  - Authoritative current stage is now the `workflow_status` **column** (matches `mapDbItem`), not stale `raw`.
+* **Bulk-route RPC hardened:** `supabase/migrations/20260603193000_bulk_route_items_forward_guard.sql` adds the same forward-only guard (rejects routing an already-advanced item), completes the prior open `in*` entry + de-dupes the appended queue stage, and **no longer stamps `workerId` on the routed queue stage** (queue stages carry no worker). Applied to live Supabase via `pg` on 2026-06-03 (verified: forward-guard + worker-omit present). The production engine's `advanceStage` already only stamps a worker on `in*` stages.
+* **Android app:** `app/src/api/client.ts` — removed the release escape hatch so the mock adapter can **only** attach in `__DEV__`; a shipped APK can never silently do phone-only mock writes. Production app already used the remote API exclusively.
+
+### Data Repair (forward-only, deterministic, idempotent)
+* `web-admin/scratch/diagnose_repair_stage_timeline.mjs` (DRY-RUN by default; `--apply` to write). Re-runnable: only writes rows whose repaired result differs from what is stored.
+  - Scans active-manufacturing items; flags tag/`raw.currentStage`/last-entry disagreement, backward artifacts, **workers on a queue (non-`in*`) stage**, and missing/duplicate/out-of-order timestamps.
+  - Computes the true current stage = **furthest-forward stage reached** = max rank over {tag, raw.currentStage, timeline} (rework states preserved via tag override). A repair can therefore **only move an item forward or leave it**, never rewind.
+  - Rebuilds a clean ordered timeline: sort, merge dups, drop backward artifacts, **strip `workerId`/`workerName` from every non-`in*` stage**, and **synthesize the full chain of missing work stages** (readyForCutting→inCutting→…→canonical; never invents `confirmed`) with **plausible strictly-increasing timestamps** spread between the last real anchor and the row's `updated_at`. Real monotonic timestamps are preserved byte-for-byte. Synthesized stages are marked `repaired:true` and carry no worker.
+  - Applied **2026-06-03**: **374 affected items** — 1 tag forward-recovery, 361 worker-on-queue strips, 91 full-chain timestamp synthesis, 0 backward rewinds.
+
+### Full write-path audit (every stage mutation, 2026-06-03)
+* **Worker QR-scan / send-forward** routes — `items/[itemId]/{transition,qc,inventory-decision,assign,unassign,update}` and item `PATCH` — ALL call the fixed forward-only `updateItemInDb`. The legacy `updateItem`/`mutateState` helper (`applyBatchItemUpdate`) in `[itemId]/route.ts` is **dead code** (never invoked).
+* **Bulk actions** — `items/batch` → hardened `bulkRouteItemsInDb` RPC.
+* **Order ship/deliver/cancel** — per-item loop sets `workflow_status` + `raw.currentStage` + `raw.workflowStatus` + appends the terminal timeline entry together (tag/history never diverge; terminal = no rewind).
+* **Order confirm** — was a bulk SQL update that set only the `workflow_status` column, leaving `raw.currentStage`/history at `pendingConfirmation` (a benign forward tag-vs-history divergence). Now hardened to the same per-item pattern: appends a `confirmed` entry and syncs the raw mirror (idempotent; retries without `inventory_status` if that column is absent).
+* Net: **no write path can desync the tag from the Product Status History or move an item backward.**
+
+### Verification
+* `web-admin`: `npx tsc --noEmit` ✅, `npm run build` ✅ (Compiled successfully).
+* `app`: `npx tsc --noEmit` ✅.
+* Repair re-run after `--apply`: **0 affected items** remaining (idempotent; confirms all 374 writes landed and the DB is clean).

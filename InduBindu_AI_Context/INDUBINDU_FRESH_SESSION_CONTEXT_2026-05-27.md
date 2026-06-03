@@ -1334,3 +1334,58 @@ The live system should be:
 
 ### Git Commits (2026-06-03)
 * `674388a` — fix: prevent ItemDetailScreen crash + dynamic cancellation wages
+
+## 58. Mobile Queue Speed, Instant Detail Opens, and Surgical Refreshing (Added 2026-06-03)
+
+### Root Cause: Full Refreshes Were Blocking Normal Navigation
+* The Android worker app had regressed into doing broad refresh work during normal navigation:
+  - `WorkerDashboard.tsx` was calling `refreshActiveDatabase()` on focus before queue fetch.
+  - `ItemDetailScreen.tsx` forced a full refresh retry before opening an item if the first fetch failed.
+  - Scanner and order detail flows were depending too much on full-state refreshes instead of hot local state.
+* This made tapping queue items, scanning QR codes, and returning home feel slow even though the core API paths were working.
+
+### New Mobile Worker Cache (`useWorkerDataStore`)
+* Added `app/src/store/useWorkerDataStore.ts` in the mobile repo.
+* The store keeps:
+  - `queueItems`
+  - `ordersById`
+  - `queueRevision`
+  - `lastRemoteRefreshAt`
+* It exposes lookup/update helpers:
+  - `replaceQueueItems(items)`
+  - `upsertItem(item)`
+  - `upsertOrder(order)`
+  - `removeItem(itemId)`
+  - `getItemByLookup(token)`
+  - `getOrderByLookup(token)`
+  - `shouldRemoteRefresh(maxAgeMs)`
+* This allows the mobile app to open queue items and recently touched orders instantly from local memory before the network round-trip completes.
+
+### Dashboard Refresh Split
+* `WorkerDashboard.tsx` now splits:
+  - queue/profile refresh
+  - heavier insights/history refresh
+* Focus refresh now:
+  - skips `refreshActiveDatabase()` by default,
+  - re-fetches only queue/profile data,
+  - defers the work until after navigation animations using `InteractionManager.runAfterInteractions(...)`.
+* Pull-to-refresh still performs the full remote refresh and then fetches everything.
+* Insights data is fetched only when the worker is actually on the Insights tab or explicitly refreshes.
+
+### Instant Item Open and Faster Scanner Flow
+* `ItemDetailScreen.tsx` now paints cached item data immediately if the item already exists in the worker cache, then refreshes it in the background.
+* `OrderDetailScreen.tsx` does the same for cached orders.
+* `ScannerScreen.tsx` now:
+  - checks the worker cache before remote item lookups,
+  - checks cached orders before hitting `/orders/:id`,
+  - uses cached assigned queue items for the "busy with another item" guard before falling back to the server,
+  - writes successful transition / assign responses back into the cache.
+* This reduces repeated remote lookups for queue items that are already known locally and makes common scan flows much faster.
+
+### Home Screen Auto-Refresh Restored Without Full Dashboard Reload
+* Because the dashboard focus path no longer blocks on `refreshActiveDatabase()`, going back from item/order/scanner screens now refreshes the queue immediately again.
+* Since successful item mutations update the shared worker cache, the dashboard queue can reflect single-item changes before the background queue fetch finishes.
+* This restores automatic queue refresh on return while avoiding a whole-dashboard rebuild for a single item mutation.
+
+### Verification
+* `cd /home/yash/InduBindu_App/app && npx tsc --noEmit --pretty false` completed successfully after the refactor.

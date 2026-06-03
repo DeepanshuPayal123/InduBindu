@@ -1432,3 +1432,25 @@ The live system should be:
 * `web-admin`: `npx tsc --noEmit` ✅, `npm run build` ✅ (Compiled successfully).
 * `app`: `npx tsc --noEmit` ✅.
 * Repair re-run after `--apply`: **0 affected items** remaining (idempotent; confirms all 374 writes landed and the DB is clean).
+
+## 60. Android Back-Button Lock + QC Stage Entry Always Records a Worker (Added 2026-06-03)
+
+### Reported Symptoms (client)
+1. "A lot of times the back button in the Android app gets locked" — from an opened item the user cannot go back to the home screen.
+2. QC: `inQualityCheck` items should create timeline entries with a worker name like every other stage.
+3. (Possibly already fixed) After a QC worker scans a `readyForQc` item and presses back, the order didn't show in the queue as `inQualityCheck`.
+
+### Root Cause + Fix
+* **Back-button lock (real bug).** `ItemDetailScreen`'s QC `<Modal>` was missing `onRequestClose`. On Android a Modal without `onRequestClose` swallows the hardware-back press and the screen feels "locked." There was also no `hardwareBackPress` handler, and the on-screen Back relied solely on `navigation.goBack()`.
+  * Fix (`app/src/features/manufacturing/screens/ItemDetailScreen.tsx` + `OrderDetailScreen.tsx`): added `onRequestClose` to the QC modal; added a single `leaveScreen` handler (close any open modal first, else `goBack()` with an explicit `navigate('DashboardRoot')` fallback when `canGoBack()` is false); wired `leaveScreen` to a `useFocusEffect` + `BackHandler.addEventListener('hardwareBackPress', …)` so the hardware back ALWAYS escapes; the on-screen Back button now calls `leaveScreen` and got a `hitSlop`.
+* **QC stage now always records a worker (issue 2).** In `updateItemInDb` `action === 'qc'` (`web-admin/src/lib/server/normalizedDb.ts`): when QC is decided directly from `readyForQc` (manager, or a worker who reached the screen without the scan that auto-transitions into `inQualityCheck`), the engine now synthesizes an `inQualityCheck` entry stamped with the inspector **before** advancing to the outcome, so the Product Status History always shows the QC stage with a worker name (advanceStage then closes it with `completedAt` + inspector). Also resolves the inspector's NAME from `indubindu_team_users` when the client didn't send one (no bare "Worker #N"). The app now also sends `inspectorName` from the QC action.
+* **Issue 3 — already correct.** Scanning a `readyForQc` item posts `transition → inQualityCheck` (worker stamped via `advanceStage`, `assignedWorkerId` set), the dashboard refetches on focus (`useFocusEffect`) and queries `stage=inQualityCheck` → the item appears in the QC worker's queue. The QC-entry change above does not regress this (it only fires when QC is decided directly from `readyForQc`).
+
+### Files Changed
+* `app/.../ItemDetailScreen.tsx` — `onRequestClose`, `leaveScreen`, hardware-back `useFocusEffect`, Back button + `hitSlop`, send `inspectorName`.
+* `app/.../OrderDetailScreen.tsx` — same `leaveScreen` + hardware-back pattern, Back button + `hitSlop`.
+* `web-admin/src/lib/server/normalizedDb.ts` — QC action synthesizes the `inQualityCheck` entry + resolves inspector name.
+
+### Verification
+* `web-admin`: `npx tsc --noEmit` ✅. `app`: `npx tsc --noEmit` ✅.
+* Forward-only DAG and worker-only-on-`in*` invariants preserved (the synthesized `inQualityCheck` is an `in*` stage, so it correctly carries the worker; it is immediately closed by the outcome advance).

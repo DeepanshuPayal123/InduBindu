@@ -1454,3 +1454,35 @@ The live system should be:
 ### Verification
 * `web-admin`: `npx tsc --noEmit` ✅. `app`: `npx tsc --noEmit` ✅.
 * Forward-only DAG and worker-only-on-`in*` invariants preserved (the synthesized `inQualityCheck` is an `in*` stage, so it correctly carries the worker; it is immediately closed by the outcome advance).
+
+## 61. QC Double-Pay on Rework + Slow QR Scan + Bulk-Ship Strands Rework Items (Added 2026-06-04)
+
+Three client-reported issues, all fixed. Context: `indubindu_order_items` is now ~248,910 rows. DB ref `pxhotzevcvzqeapyxwig`. Live DB password is in `web-admin/.env.production.local` as `SUPABASE_DB_PASSWORD="modibindu123#"` (connect via `pg` with `postgresql://postgres:modibindu123%23@db.pxhotzevcvzqeapyxwig.supabase.co:5432/postgres`; `pg` only resolves when node runs from `web-admin/`).
+
+### 61.1 QC worker paid twice for the same item (rework loop)
+* **Symptom (client).** When a rework item goes back to QC, the QC worker is paid again. App showed the item once but doubled the total; web showed two wage rows for the same item and doubled the total. Want: QC paid only ONCE per item — the FIRST QC.
+* **Root cause.** Wages are rebuilt by DB trigger `indubindu_rebuild_worker_wage_events_for_item` (migration `20260531130000`), which emits one wage event per `in*` timeline entry with a `completedAt`. A rework item has TWO `inQualityCheck` entries (first QC → readyForRework → inRework → second QC) with different `completedAt`, so the wage row PK `md5(item|worker|stage|completedAt)` differs → two rows. Rework stages (`readyForRework/inRework/rework`) were already excluded from wages; only QC repeats (cutting/stitching/handwork happen once; rework is unpaid).
+* **Fix.** New migration `web-admin/supabase/migrations/20260604120000_wage_pay_once_per_role_per_item.sql` — `CREATE OR REPLACE` of the rebuild function adds a `seen_roles text[]` guard inside the timeline loop: each `wage_role` is emitted at most ONCE per item, keeping the first valid (earliest, by timeline order) entry. Idempotent. **Applied to live DB directly via `pg`** (NOT via Supabase CLI, so it is not in the migration-history table — re-running through `supabase db push` is safe because it is CREATE OR REPLACE).
+* **Important:** the fix only touches the wage LEDGER. It does NOT modify `stageTimeline`. The web Product Status History reads `stageTimeline`, so BOTH `inQualityCheck` entries (both QC timestamps) still display — only the second PAYMENT is removed.
+* **Data cleanup.** Only 2 items were ever double-paid (worker 9 and worker 24, QC, ₹10 each). Rebuilt both → 0 duplicate wage groups remain in the whole ledger.
+
+### 61.2 Bulk "mark shipped" strands rework items (order shows shipped, item stays readyForShipping)
+* **Symptom (client).** Bulk-marking ready-for-shipping items shipped: rework-touched items stay at `readyForShipping` inside the order while the order shows `shipped` outside. Non-rework items ship fine.
+* **Root cause.** In `updateItemInDb` (`web-admin/src/lib/server/normalizedDb.ts`), the per-item `action === 'ship'` branch built `updatedRaw` via `mergeRaw` but did NOT null `assignedWorkerId`/`assignedWorkerName`. Rework items legitimately carry the original tailor in `raw` up through `readyForShipping` (the `readyForRework` exception, see §59/§the integrity trigger). So the `shipped` update still had a worker in `raw` → the integrity trigger `enforce_order_item_assignment_integrity` (treats `shipped` as terminal/no-worker) RAISED, and the error was **silently swallowed** (no `{ error }` check, unlike the `confirm` branch). The order row (separate table, no such trigger) updated fine → outside=shipped, item=behind.
+* **Fix.** Edited the `ship` AND `deliver` branches: add `assignedWorkerId: null, assignedWorkerName: null` to `mergeRaw`, and destructure `{ error }` and `throw` on failure (the loop is per-order, so throwing surfaces the failure for that order instead of stranding silently). `tsc` ✅. **Needs deploy (push → Vercel) to stop FUTURE stranding.**
+* **Data cleanup.** Exactly 1 item was stranded (`MI-SH-7169488355519-16119484383423-1`, order 900148817 — the same rework item from §earlier-restore). Marked it `shipped` in the DB (worker already null), appended a `shipped` timeline entry. 0 stranded-on-shipped items remain.
+
+### 61.3 QR scan slow — 10–20s loading screen after scan
+* **Symptom (client).** After scanning, a loading screen hangs ~10–20s. Was fast earlier (Jule's indexed-lookup work); a recent APK regressed it.
+* **Root cause.** Two things, NOT the DB queries (item/order lookups are properly indexed — `assigned_worker_expr_idx`, `barcode_idx`, etc.; EXPLAIN ~0.1ms):
+  1. **The killer:** the scan/detail fallback called `refreshActiveDatabase()` (from `app/src/mock/mockBackend.ts`), which does `loadRemoteDb('factory')` — it pulls **ALL ~248,910 items to the phone** and normalizes client-side. Fired in `ScannerScreen` on a lookup miss and in `ItemDetailScreen` on any load error.
+  2. `ItemDetailScreen.fetchData` ran **4 sequential** round-trips on every open (`/workers` → `/items/{id}` → `/orders/{orderId}` → `/items?assignedTo`), and re-fetched the item the scanner had already resolved via `/lookup`.
+* **Fix (app — needs APK rebuild to take effect).**
+  * `ScannerScreen.tsx`: both `navigation.replace('ItemDetailScreen', …)` calls now pass `prefetchedItem: resolvedItem` (the full item from `/lookup`, which already carries customer name, order number, product image, stage). Removed the `refreshActiveDatabase()` whole-DB fallback from the scan-miss path (replaced with one cheap `runLookup()` retry for transient blips). Removed the now-unused `refreshActiveDatabase` import.
+  * `ItemDetailScreen.tsx`: initializes `item`/`loading` from `route.params.prefetchedItem` so the screen renders INSTANTLY with all header details; `fetchData` now fires `/items/{id}`, `/workers`, `/items?assignedTo` in PARALLEL (then `/orders/{orderId}` for timeline), and on error keeps the prefetched item instead of bouncing back. Removed the `refreshActiveDatabase` whole-DB fallback + import. (`resolveItemFromList` left in place but now unused.)
+  * `tsc` ✅ for both `app` and `web-admin`.
+
+### Status at end of session
+* **Live DB already fixed:** wage trigger (61.1), 2 double-paid items rebuilt, 1 stranded item shipped (61.2 data).
+* **NOT yet pushed to git / deployed** (user holds push approval): migration `20260604120000`, the `normalizedDb.ts` ship/deliver fix (61.2 code — needed to prevent future stranding), and the app scan-speed changes (61.3 — also need a fresh APK build/distribute).
+* Invariants preserved: worker-only-on-`in*` stages (plus the `readyForRework` exception), forward-only DAG, rework unpaid.
